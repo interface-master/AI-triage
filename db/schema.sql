@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS records.orders (
   course      text NOT NULL,
   waiter_note text,
   entered_at  timestamp NOT NULL,
+  terminal    text NOT NULL,
+  pager       text NOT NULL,
   PRIMARY KEY (evening_id, dish_id)
 );
 
@@ -39,8 +41,13 @@ CREATE TABLE IF NOT EXISTS records.station_tickets (
   item         text NOT NULL,
   note         text,
   due_at       timestamp NOT NULL,
+  burner       text,
+  supplier     text,
   lot          text,
+  tub          text,
   prep_batch   text,
+  washer       text,
+  shelf        text,
   rack         text,
   PRIMARY KEY (evening_id, component_id),
   FOREIGN KEY (evening_id, dish_id) REFERENCES records.orders ON DELETE CASCADE
@@ -77,6 +84,7 @@ CREATE TABLE IF NOT EXISTS records.complaints (
   evening_id   integer NOT NULL REFERENCES records.evenings ON DELETE CASCADE,
   complaint_id integer NOT NULL,
   table_no     integer NOT NULL,
+  seat         integer NOT NULL,
   order_id     integer NOT NULL,
   text         text NOT NULL,
   at           timestamp NOT NULL,

@@ -7,7 +7,7 @@ import { createOrderSystem } from '../roles/order-system';
 import { createSaute } from '../roles/saute';
 import { createBartender, createColdStation, createFry, createPastry } from '../roles/simple-stations';
 import { createWaiter } from '../roles/waiter';
-import type { CauseId, Failure } from './causes';
+import { lastsAllEvening, type CauseId, type Failure } from './causes';
 import { Random } from './random';
 import { ROLES, type RoleName } from './types';
 import { World, type Role } from './world';
@@ -23,7 +23,7 @@ export interface EveningOptions {
 /** Runs one evening from opening to the last cleared table. */
 export function runEvening({ seed, cause, closesAt = 180 }: EveningOptions): Evening {
   const random = new Random(seed);
-  const failures: Failure[] = cause ? [planFailure(cause, random)] : [];
+  const failures: Failure[] = cause ? [planFailure(cause, random, closesAt)] : [];
 
   const staff: Record<RoleName, Role> = {
     host: createHost(),
@@ -53,7 +53,8 @@ export function runEvening({ seed, cause, closesAt = 180 }: EveningOptions): Eve
   };
 }
 
-function planFailure(cause: CauseId, random: Random): Failure {
+function planFailure(cause: CauseId, random: Random, closesAt: number): Failure {
+  if (lastsAllEvening(cause)) return { cause, startsAt: 0, endsAt: closesAt * 2 };
   const startsAt = random.between(30, 60);
   return { cause, startsAt, endsAt: startsAt + random.between(60, 90) };
 }

@@ -1,69 +1,75 @@
 import type { Complaint, EquipmentReading, OrderRecord, PlateEvent, Records, StationTicket } from '../records/types';
 import type { Minutes, RoleName } from '../sim/types';
 
-/** What each agent is allowed to see. Every agent gets everything the one before it had. */
+/**
+ * What each agent is allowed to see. Every agent gets everything the one before it had.
+ *   1: the complaint and who made the item
+ *   2: plus all the logs and equipment readings behind that course
+ *   3: plus tickets, both tonight's and solved ones from past evenings
+ */
 export type AgentLevel = 1 | 2 | 3;
 
-/** The course a customer complained about, as one table's own records show it. */
-export interface Timeline {
-  dueAt: Minutes;
+export interface Logs {
+  /** The ticket for the item the customer named. */
+  item: StationTicket;
   orders: OrderRecord[];
-  /** Station tickets without batch and rack labels, which only agent 3 can see. */
-  tickets: Omit<StationTicket, 'lot' | 'prepBatch' | 'rack'>[];
+  tickets: StationTicket[];
   events: PlateEvent[];
+  readings: EquipmentReading[];
 }
 
-export interface EarlierComplaint {
-  complaint: Complaint;
-  item: ItemDetails;
-  timeline: Timeline;
-}
+/** A complaint with the logs behind it. */
+export interface Incident { complaint: Complaint; logs: Logs }
 
-/** The item a customer named, with the shared supplies that went into it. */
-export interface ItemDetails { name: string; madeBy: RoleName; prepBatch: string | null; rack: string | null }
+/**
+ * A solved ticket from an earlier evening. Many went to the wrong role first,
+ * and the closing notes say who really caused it and what gave it away.
+ */
+export interface PastTicket extends Incident {
+  firstFiledTo: RoleName;
+  /** The reply from the first role, if it turned the ticket down. */
+  rejection: string | null;
+  solvedBy: RoleName;
+  resolution: string;
+  sign: string;
+}
 
 export interface CaseView {
   complaint: Complaint;
   item: { name: string; madeBy: RoleName };
-  /** Agents 2 and 3. */
-  timeline?: Timeline;
-  /** Agent 3 only. */
-  wider?: { item: ItemDetails; earlier: EarlierComplaint[]; readings: EquipmentReading[] };
+  logs?: Logs;
+  tickets?: { tonight: Incident[]; past: PastTicket[] };
 }
 
-/** Builds a case for one agent. Nothing from after the complaint is included. */
-export function buildCase(records: Records, complaint: Complaint, level: AgentLevel): CaseView {
-  const { item, timeline } = lookUp(records, complaint, complaint.at);
-  const view: CaseView = { complaint, item: { name: item.name, madeBy: item.madeBy } };
-  if (level >= 2) view.timeline = timeline;
+/** Builds a case for one agent, using only what was known at the given time. */
+export function buildCase(
+  records: Records, complaint: Complaint, level: AgentLevel, past: PastTicket[] = [], asOf: Minutes = complaint.at,
+): CaseView {
+  const logs = findLogs(records, complaint, asOf);
+  const view: CaseView = { complaint, item: { name: logs.item.item, madeBy: logs.item.station } };
+  if (level >= 2) view.logs = logs;
   if (level >= 3) {
-    view.wider = {
-      item,
-      earlier: records.complaints
-        .filter((other) => other.id !== complaint.id && other.at < complaint.at)
-        .map((other) => ({ complaint: other, ...lookUp(records, other, complaint.at) })),
-      readings: records.readings.filter((reading) => reading.at <= complaint.at),
-    };
+    const tonight = records.complaints
+      .filter((other) => other.id !== complaint.id && other.at <= asOf)
+      .map((other) => ({ complaint: other, logs: findLogs(records, other, asOf) }));
+    view.tickets = { tonight, past };
   }
   return view;
 }
 
-function lookUp(records: Records, complaint: Complaint, asOf: Minutes): { item: ItemDetails; timeline: Timeline } {
-  const ticket = records.tickets.find((t) => t.orderId === complaint.orderId && complaint.text.includes(t.item));
-  const course = records.orders.find((o) => o.dishId === ticket?.dishId)?.course;
-  if (!ticket || !course) throw new Error(`Complaint ${complaint.id} does not match any dish on its order`);
+export function findLogs(records: Records, complaint: Complaint, asOf: Minutes): Logs {
+  const plates = records.orders.filter((o) => o.orderId === complaint.orderId && o.seat === complaint.seat);
+  const item = records.tickets.find((t) => complaint.text.includes(t.item) && plates.some((o) => o.dishId === t.dishId));
+  const course = plates.find((o) => o.dishId === item?.dishId)?.course;
+  if (!item || !course) throw new Error(`Complaint ${complaint.id} does not match any dish on its order`);
 
   const orders = records.orders.filter((o) => o.orderId === complaint.orderId && o.course === course);
   const dishes = new Set(orders.map((o) => o.dishId));
   return {
-    item: { name: ticket.item, madeBy: ticket.station, prepBatch: ticket.prepBatch, rack: ticket.rack },
-    timeline: {
-      dueAt: ticket.dueAt,
-      orders,
-      tickets: records.tickets
-        .filter((t) => dishes.has(t.dishId))
-        .map(({ lot: _lot, prepBatch: _batch, rack: _rack, ...rest }) => rest),
-      events: records.events.filter((e) => e.orderId === complaint.orderId && e.course === course && e.at <= asOf),
-    },
+    item,
+    orders,
+    tickets: records.tickets.filter((t) => dishes.has(t.dishId)),
+    events: records.events.filter((e) => e.orderId === complaint.orderId && e.course === course && e.at <= asOf),
+    readings: records.readings.filter((r) => r.at <= complaint.at && r.at > complaint.at - 30),
   };
 }

@@ -1,64 +1,108 @@
 import type { RoleName } from '../sim/types';
-import type { CaseView, Timeline } from './views';
+import { cluesIn, lampIsOff, NOT_USED, slowestRole, symptomOf } from './clues';
+import type { CaseView, Incident, PastTicket } from './views';
 
-/** A delay shorter than this is normal, or could be a wrong clock. */
-const SUSPICIOUS_MINUTES = 5;
-const RECENT_MINUTES = 45;
-const LAMP_WORKING_ABOVE = 45;
+/** Tonight's complaints this close together probably share a cause. */
+const RELATED_MINUTES = 90;
+/** Ignore a look this rare for a lesson. It is probably a ticket that was closed wrongly. */
+const RARE_LOOK = 0.1;
 
 /**
  * Hand-written stand-ins for the three agents. They show how much each extra
  * layer of context is worth before any AI is involved, and give it a score to beat.
  */
 export function decideByRules(view: CaseView): RoleName {
-  const { complaint, item, timeline, wider } = view;
-  if (!timeline) return item.madeBy;
+  if (!view.logs) return view.item.madeBy;
+  const incident = { complaint: view.complaint, logs: view.logs };
+  if (!view.tickets) return decideFromLogs(incident);
 
-  const ownSuspect = complaint.text.match(/salty|strange|off about/) ? null : slowestRole(timeline);
-  if (!wider) return ownSuspect ?? item.madeBy;
-
-  if (/salty/.test(complaint.text)) {
-    const sameBatch = wider.earlier.some((other) =>
-      /salty/.test(other.complaint.text) && other.item.madeBy !== item.madeBy && other.item.prepBatch === wider.item.prepBatch);
-    return sameBatch ? 'prep-cook' : item.madeBy;
-  }
-  if (/strange|off about/.test(complaint.text)) {
-    const sameRack = wider.earlier.some((other) =>
-      /strange|off about/.test(other.complaint.text) && other.item.madeBy !== item.madeBy && other.item.rack === wider.item.rack);
-    return sameRack ? 'dishwasher' : item.madeBy;
-  }
-
-  const lamp = wider.readings.filter((reading) => reading.equipment === 'heat lamp').at(-1);
-  if (!ownSuspect && lamp && lamp.celsius < LAMP_WORKING_ABOVE) return 'maintenance';
-
-  const recent = wider.earlier.filter((other) => complaint.at - other.complaint.at <= RECENT_MINUTES);
-  const suspects = [ownSuspect, ...recent.map((other) => slowestRole(other.timeline))];
-  return mostCommon(suspects.filter((role) => role !== null)) ?? item.madeBy;
+  const related = view.tickets.tonight.filter((other) => Math.abs(other.complaint.at - view.complaint.at) <= RELATED_MINUTES);
+  return decideFromTickets(incident, related, view.tickets.past);
 }
 
-/** Whoever added the longest unexplained wait to this course, if anyone did. */
-function slowestRole({ dueAt, events }: Timeline): RoleName | null {
-  const waits = new Map<RoleName, number>();
-  const note = (role: RoleName, wait: number): void => {
-    waits.set(role, Math.max(wait, waits.get(role) ?? 0));
-  };
-
-  const finished = events.filter((event) => event.event === 'finished');
-  for (const event of finished) note(event.role, Math.abs(event.at - dueAt));
-
-  const called = events.find((event) => event.event === 'called')?.at;
-  const pickedUp = events.find((event) => event.event === 'picked-up')?.at;
-  const lastFinished = Math.max(dueAt, ...finished.map((event) => event.at));
-  const calledBy = called ?? pickedUp;
-  if (calledBy !== undefined) note('expediter', calledBy - lastFinished);
-  if (called !== undefined && pickedUp !== undefined) note('waiter', pickedUp - called);
-
-  const [role, wait] = [...waits].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
-  return wait >= SUSPICIOUS_MINUTES ? role : null;
+/** Agent 2: blame whoever added the longest wait, then failing equipment, then whoever made it. */
+export function decideFromLogs({ complaint, logs }: Incident): RoleName {
+  if (symptomOf(complaint.text) !== 'cold') return logs.item.station;
+  return slowestRole(logs) ?? (lampIsOff(logs) ? 'maintenance' : logs.item.station);
 }
 
-function mostCommon(roles: RoleName[]): RoleName | undefined {
+/** Something a past ticket taught us: when a case looks like this, check that log for that value. */
+interface Lesson {
+  solvedBy: RoleName;
+  /** What these cases looked like at first glance, with a count for each look. */
+  looks: Map<string, number>;
+  tickets: number;
+  check: string;
+  value: string;
+}
+
+/**
+ * Agent 3: start from what the logs suggest, then read past tickets for look-alikes.
+ * Closing notes name the log entry that settled them, so check that entry tonight.
+ */
+function decideFromTickets(incident: Incident, related: Incident[], past: PastTicket[]): RoleName {
+  const { lessons, usual } = study(past);
+  const alike = [incident, ...related.filter((other) => symptomOf(other.complaint.text) === symptomOf(incident.complaint.text))];
+  const clues = alike.map(cluesIn);
+  const looks = alike.map(firstGlance);
+
+  let best: { solvedBy: RoleName; evidence: number } | undefined;
+  for (const lesson of lessons) {
+    // Go by most of tonight's complaints, because any one of them may have records missing.
+    const familiar = looks.filter((look) => (lesson.looks.get(look) ?? 0) / lesson.tickets >= RARE_LOOK);
+    if (familiar.length < alike.length / 2) continue;
+    // How much more often does tonight show this sign than an ordinary night would?
+    const byChance = usual(lesson);
+    let evidence = 0;
+    for (const found of clues) {
+      const value = found.get(lesson.check);
+      if (value !== undefined) evidence += value === lesson.value ? Math.log(0.97 / byChance) : Math.log(0.03 / (1 - byChance));
+    }
+    if (evidence > 0 && evidence > (best?.evidence ?? 0)) best = { solvedBy: lesson.solvedBy, evidence };
+  }
+  return best?.solvedBy ?? mostCommon(alike.map(decideFromLogs));
+}
+
+function firstGlance(incident: Incident): string {
+  const clues = cluesIn(incident);
+  return [clues.get('symptom'), clues.get('slowest'), clues.get('heat lamp')].join('/');
+}
+
+interface Studied { lessons: Lesson[]; usual: (lesson: Lesson) => number }
+const studied = new WeakMap<PastTicket[], Studied>();
+
+function study(past: PastTicket[]): Studied {
+  const known = studied.get(past);
+  if (known) return known;
+
+  const lessons = new Map<string, Lesson>();
+  for (const ticket of past) {
+    for (const [name, value] of cluesIn(ticket)) {
+      // Trust a note only when the ticket's own logs back it up.
+      if (!ticket.rejection || !ticket.sign.includes(value) || value === NOT_USED || !/[-A-Z]/.test(value)) continue;
+      const key = `${ticket.solvedBy}/${name}/${value}`;
+      const lesson = lessons.get(key) ?? { solvedBy: ticket.solvedBy, looks: new Map(), tickets: 0, check: name, value };
+      lesson.tickets += 1;
+      const look = firstGlance(ticket);
+      lesson.looks.set(look, (lesson.looks.get(look) ?? 0) + 1);
+      lessons.set(key, lesson);
+    }
+  }
+
+  const chances = new Map([...lessons.values()].map((lesson) => {
+    const others = past.filter((ticket) => ticket.solvedBy !== lesson.solvedBy)
+      .map((ticket) => cluesIn(ticket).get(lesson.check))
+      .filter((value) => value !== undefined && value !== NOT_USED);
+    const matching = others.filter((value) => value === lesson.value).length;
+    return [lesson, (matching + 1) / (others.length + 3)];
+  }));
+  const result: Studied = { lessons: [...lessons.values()], usual: (lesson) => chances.get(lesson) as number };
+  studied.set(past, result);
+  return result;
+}
+
+function mostCommon(roles: RoleName[]): RoleName {
   const counts = new Map<RoleName, number>();
   for (const role of roles) counts.set(role, (counts.get(role) ?? 0) + 1);
-  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return [...counts].sort((a, b) => b[1] - a[1])[0]![0];
 }

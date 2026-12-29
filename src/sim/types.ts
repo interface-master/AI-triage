@@ -23,8 +23,19 @@ export interface Component {
   note: string | null;
   dueAt: Minutes;
   finishedAt: Minutes | null;
+  /** What it was made with. The same names show up in the logs. */
+  source: Source;
+}
+
+/** The equipment and supplies behind one item. Null where it doesn't apply. */
+export interface Source {
+  burner: string | null;
+  supplier: string | null;
   lot: string | null;
+  tub: string | null;
   prepBatch: string | null;
+  washer: string | null;
+  shelf: string | null;
   rack: string | null;
 }
 
@@ -42,6 +53,10 @@ export interface Order {
   id: number;
   table: number;
   partySize: number;
+  /** Where the waiter typed the order in. */
+  terminal: string;
+  /** What buzzes when the table's food is ready. */
+  pager: string;
   enteredAt: Minutes;
   dishes: Dish[];
 }

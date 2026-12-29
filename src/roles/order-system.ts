@@ -12,6 +12,7 @@ export function createOrderSystem(): Role {
       world.records.orders.push({
         orderId: order.id, dishId: dish.id, table: order.table, seat: dish.seat, dish: dish.name,
         course: dish.course, waiterNote: dish.note, enteredAt: order.enteredAt,
+        terminal: order.terminal, pager: order.pager,
       });
       for (const component of dish.components) {
         component.dueAt = due[dish.course];
@@ -19,7 +20,7 @@ export function createOrderSystem(): Role {
         world.records.tickets.push({
           componentId: component.id, dishId: dish.id, orderId: order.id, station: component.station,
           item: component.name, note: component.note, dueAt: component.dueAt,
-          lot: component.lot, prepBatch: component.prepBatch, rack: component.rack,
+          ...component.source,
         });
         world.send(component.station, { type: 'make', order, dish, component });
       }

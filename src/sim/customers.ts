@@ -4,8 +4,8 @@ import type { World } from './world';
 
 type Problem = 'cold' | 'salty' | 'strange';
 
-/** Detergent is easy to taste in these, and hidden by stronger flavours in the rest. */
-const DELICATE = new Set(['house red', 'gin sour', 'lemonade', 'soup', 'salad', 'ice cream']);
+/** Off flavours are easy to taste in these, and hidden by stronger ones in the rest. */
+const DELICATE = new Set(['house red', 'gin sour', 'lemonade', 'soup', 'salad', 'ice cream', 'tart']);
 
 const WORDS: Record<Problem, ((item: string) => string)[]> = {
   cold: [
@@ -30,19 +30,24 @@ const WORDS: Record<Problem, ((item: string) => string)[]> = {
  * so different failures can produce the very same sentence.
  */
 export function tasteCourse(world: World, order: Order, course: Course, pickedUpAt: Minutes): void {
-  const found: { problem: Problem; item: string }[] = [];
-  const parts = order.dishes.filter((dish) => dish.course === course).flatMap((dish) => dish.components);
-  for (const part of parts) {
-    if (isCold(world, order, part, pickedUpAt)) found.push({ problem: 'cold', item: part.name });
-    if (isSpoiled(world, order, part.prepBatch)) found.push({ problem: 'salty', item: part.name });
-    if (DELICATE.has(part.name) && isSpoiled(world, order, part.rack)) found.push({ problem: 'strange', item: part.name });
+  const found: { problem: Problem; item: string; seat: number }[] = [];
+  const parts = order.dishes.filter((dish) => dish.course === course)
+    .flatMap((dish) => dish.components.map((part) => ({ part, seat: dish.seat })));
+  for (const { part, seat } of parts) {
+    const { prepBatch, rack, lot } = part.source;
+    if (isCold(world, order, part, pickedUpAt)) found.push({ problem: 'cold', item: part.name, seat });
+    if (isSpoiled(world, order, prepBatch) || isOverSalted(world, order, part)) found.push({ problem: 'salty', item: part.name, seat });
+    if (DELICATE.has(part.name) && (isSpoiled(world, order, rack) || isSpoiled(world, order, lot))) {
+      found.push({ problem: 'strange', item: part.name, seat });
+    }
   }
   if (found.length === 0 || !world.random.chance(0.85)) return;
 
-  const { problem, item } = world.random.pick(found);
+  const { problem, item, seat } = world.random.pick(found);
   const complaint = {
     id: world.nextId(),
     table: order.table,
+    seat,
     orderId: order.id,
     text: world.random.pick(WORDS[problem])(item),
     at: world.now + world.random.between(1, 3),
@@ -55,8 +60,16 @@ function isCold(world: World, order: Order, part: Component, pickedUpAt: Minutes
   if (!part.hot || part.finishedAt === null) return false;
   const lampWorks = !world.isActive('heat-lamp-fails', pickedUpAt);
   if (!lampWorks) world.blame('heat-lamp-fails', order.id);
-  const served = servedTemperature(pickedUpAt - part.finishedAt, world.now - pickedUpAt, lampWorks);
+  const plateWarm = !world.isBroken('plates-stored-cold', order.id, part.source.shelf);
+  const served = servedTemperature(pickedUpAt - part.finishedAt, world.now - pickedUpAt, lampWorks, plateWarm);
   return served < world.random.between(50, 55);
+}
+
+/** Sauté seasons as it cooks, so the time it finished is what counts. */
+function isOverSalted(world: World, order: Order, part: Component): boolean {
+  const salted = part.station === 'saute' && part.finishedAt !== null && world.isActive('saute-over-salts', part.finishedAt);
+  if (salted) world.blame('saute-over-salts', order.id);
+  return salted;
 }
 
 function isSpoiled(world: World, order: Order, label: string | null): boolean {

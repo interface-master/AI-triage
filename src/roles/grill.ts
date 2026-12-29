@@ -7,6 +7,7 @@ export const createGrill = () =>
       const onTime = justInTime(component);
       // Only orders with time in hand can be cooked too early.
       if (onTime - world.now < 10) return onTime;
-      return world.isBroken('grill-starts-early', order.id) ? onTime - world.random.between(10, 18) : onTime;
+      const early = world.isBroken('grill-starts-early', order.id) || world.isBroken('terminal-fires-early', order.id, order.terminal);
+      return early ? onTime - world.random.between(10, 18) : onTime;
     },
   });

@@ -1,6 +1,6 @@
 import { tasteCourse } from '../sim/customers';
 import { MENU, type Recipe } from '../sim/menu';
-import type { Course, Dish, Order } from '../sim/types';
+import type { Course, Dish, Order, Source } from '../sim/types';
 import type { Role, World } from '../sim/world';
 
 /** Takes orders, then collects each course when called and carries it to the table. */
@@ -18,7 +18,8 @@ export function createWaiter(): Role {
 
     if (message.type === 'course-called') {
       const { order, course } = message;
-      const collecting = world.random.between(0.5, 1.8);
+      const late = world.isBroken('waiter-picks-up-late', order.id) || world.isBroken('pager-fails', order.id, order.pager);
+      const collecting = world.random.between(0.5, 1.8) + (late ? world.random.between(9, 15) : 0);
       const carrying = world.random.between(0.5, 1);
       const pickedUpAt = world.now + collecting;
       world.log(waiterEvent(order, course, 'picked-up'), pickedUpAt);
@@ -43,7 +44,11 @@ const waiterEvent = (order: Order, course: Course, event: 'picked-up' | 'deliver
 
 function takeOrder(world: World, table: number, partySize: number, enteredAt: number): Order {
   const { random } = world;
-  const order: Order = { id: world.nextId(), table, partySize, enteredAt, dishes: [] };
+  const order: Order = {
+    id: world.nextId(), table, partySize, enteredAt, dishes: [],
+    terminal: `terminal-${random.integer(1, 4)}`,
+    pager: `pager-${random.integer(1, 5)}`,
+  };
   const wantsStarters = random.chance(0.7);
   const wantsDessert = random.chance(0.4);
 
@@ -56,19 +61,28 @@ function takeOrder(world: World, table: number, partySize: number, enteredAt: nu
   return order;
 }
 
+const NOTHING_USED: Source = {
+  burner: null, supplier: null, lot: null, tub: null, prepBatch: null, washer: null, shelf: null, rack: null,
+};
+
 function plate(world: World, order: Order, course: Course, seat: number): Dish {
   const { random, stock } = world;
   const recipe: Recipe = random.pick(MENU.filter((item) => item.course === course));
   const dishId = world.nextId();
+  const anyOf = (supply: string | undefined): Partial<Source> => random.pick((supply && stock.get(supply)) || [{}]);
   return {
     id: dishId, orderId: order.id, name: recipe.name, course, seat,
     note: recipe.notes && random.chance(0.6) ? random.pick(recipe.notes) : null,
     components: recipe.parts.map((part) => ({
       id: world.nextId(), dishId, name: part.name, station: part.station,
       cookMinutes: part.cookMinutes, hot: part.hot, note: null, dueAt: 0, finishedAt: null,
-      lot: (part.ingredient && stock.get(`lot:${part.ingredient}`)) ?? null,
-      prepBatch: (part.base && stock.get(`base:${part.base}`)) ?? null,
-      rack: stock.get(`rack:${random.integer(1, 3)}`) ?? null,
+      source: {
+        ...NOTHING_USED,
+        burner: part.station === 'saute' ? `burner-${random.integer(1, 4)}` : null,
+        ...anyOf(part.ingredient),
+        ...anyOf(part.base),
+        ...anyOf('racks'),
+      },
     })),
   };
 }

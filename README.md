@@ -7,11 +7,12 @@ A kitchen behaves like a set of connected services. One order passes through man
 ## Status
 
 - [x] A calm restaurant with 15 roles
-- [x] Six failures, including three that no single order can explain
+- [x] 13 failures, including seven whose logs are quiet or point at the wrong role
+- [x] A history of solved tickets, many of them misfiled at first
 - [x] Records in PostgreSQL, with an answer key the clerk cannot read
 - [x] Hand-written stand-ins for three agents, and a score for each
 - [ ] The AI agents
-- [ ] All 12 failures, with tickets filed in Jira
+- [ ] Tickets filed in Jira
 - [ ] A live React screen
 - [ ] Cloud setup with Terraform
 - [ ] Three AI models compared on the same cases
@@ -25,7 +26,7 @@ npm install
 npm run demo -- --seed 5 --cause saute-runs-late
 ```
 
-This prints one complaint and the timeline behind it. Work out who should get the ticket, then add `--answer` to check. Other causes are `grill-starts-early`, `expediter-overwhelmed`, `heat-lamp-fails`, `prep-doubles-salt`, `dishwasher-skips-rinse` and `none`.
+This prints one complaint and the timeline behind it. Work out who should get the ticket, then add `--answer` to check. The other causes are listed in `src/sim/causes.ts`, or use `none` for a calm evening.
 
 To fill a database with evenings, use Docker:
 
@@ -47,36 +48,61 @@ docker compose run --rm restaurant npm run simulate -- --evenings 100 --seed 100
 
 ## What can go wrong
 
-| What we break | Who should get the ticket | What gives it away |
-| --- | --- | --- |
-| Grill cooks too early | Grill | The steak finished long before the order was due |
-| Sauté falls behind | Sauté | Everything else sat waiting for the side or sauce |
-| Expediter is overwhelmed | Expediter | The course was ready, but the waiter was called late |
-| Heat lamp fails | Maintenance | Every step was on time, but several tables got cold food |
-| Prep doubles the salt | Prep cook | Salty dishes from different stations share a batch |
-| Dishwasher skips the rinse | Dishwasher | Strange-tasting drinks and dishes share a rack |
+Six failures leave logs that point at the right role: the grill, sauté, expediter or waiter gets the timing wrong, the heat lamp goes off, or sauté over-salts its dishes.
 
-The first four lead to the same complaint: the food was cold. Nothing in the code says "complain now". Food cools while it waits, and customers complain when it arrives too cold.
+The other seven are look-alikes. The logs hold the clue, but nothing says it matters:
+
+| What we break | Who should get the ticket | Looks like the fault of | The clue |
+| --- | --- | --- | --- |
+| A terminal tells the grill to start early | Order system | Grill | Every early order used `terminal-3` |
+| A burner runs cold | Maintenance | Sauté | Every late side used `burner-2` |
+| A pager stops buzzing | Maintenance | Waiter | Every late table had `pager-4` |
+| Plates are stored by the freezer | Busser | Whoever cooked it | Every cold plate came from `shelf-3` |
+| A tub of seasoning has double salt | Prep cook | Whoever cooked it | Every salty dish used `tub-B` |
+| A washer skips the rinse | Dishwasher | Whoever made it | Every strange item used `washer-2` |
+| A supplier sends old stock | Purchasing | Whoever made it | Every strange item used `Lakeside` stock |
+
+Nothing in the code says "complain now". Food cools while it waits, and customers complain when it arrives too cold.
 
 ## Three agents, each with more context
 
 | Agent | What it sees | In a software team |
 | --- | --- | --- |
 | 1 | The complaint and who made the item | Reading each service's README |
-| 2 | Plus that table's timeline | Adding logs and metrics |
-| 3 | Plus earlier complaints, shared batches and racks, and equipment readings | Adding incident history and shared systems |
+| 2 | Plus the logs and equipment readings behind that order | Adding logs and metrics |
+| 3 | Plus tickets: tonight's, and solved ones from past evenings | Adding incident history |
 
-`src/clerk/views.ts` enforces these limits. For now the decisions come from hand-written rules, which show what each layer of context is worth before any AI is involved:
+A past ticket records who it was first filed to, why they turned it down, who really caused it, and what gave it away. For example:
+
+> **First filed to:** waiter
+> **Reply:** Not ours. waiter checked and was working normally.
+> **Solved by:** maintenance. Pager 4 was not buzzing, so the waiter never knew the plates were ready.
+> **What gave it away:** The late pickups were all tables holding pager-4. The waiter was never buzzed.
+
+So agent 3 learns which log entry to check. About 3% of past tickets were closed with the wrong answer, as in real life.
+
+`src/clerk/views.ts` enforces what each agent can see. For now the decisions come from hand-written rules, which show what each layer of context is worth before any AI is involved:
 
 ```sh
-npm run score
+npm run score -- --evenings 60 --wait 30
 ```
+
+| Failures | Agent 1 | Agent 2 | Agent 3 |
+| --- | --- | --- | --- |
+| Logs point at the right role | 34% | 94% | 99% |
+| Logs are quiet or misleading | 0% | 0% | 98% |
+| All 13, counted equally | 16% | 43% | 98.5% |
+
+`--wait` is how many minutes the clerk may collect more complaints before its answer counts. `--history` is how many past evenings agent 3 can read.
+
+**Read the averages with care.** They depend on how many failures of each kind we chose to include, so compare the two groups instead. Agent 3 also does well because the same equipment fails again. Ticket history can't help with a problem nobody has seen before.
 
 ## Keeping the test fair
 
 - **Two database schemas.** `records` holds what a real restaurant would write down. `answer_key` holds what we broke. The `clerk` database role can read the first and has no access to the second.
 - **Messy records.** About 10% of the timeline is missing, and one role's clock is wrong by up to 2 minutes.
 - **Repeatable.** The same seed always replays the same evening.
+- **No overlap.** Past tickets come from different evenings than the test cases.
 - **Rare bad luck.** Very occasionally, food arrives cold when nothing is broken. The answer key records those complaints with no cause.
 
 ## Where things are
@@ -94,5 +120,7 @@ npm run score
 ```sh
 npm test
 ```
+
+If you ran an earlier version, clear the old tables first with `docker compose down -v`.
 
 The database tests run only when `DATABASE_URL` points to a PostgreSQL server.

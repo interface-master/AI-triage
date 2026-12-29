@@ -1,7 +1,7 @@
 import type { Records, PlateEvent } from '../records/types';
-import type { CauseId, Failure } from './causes';
+import { culpritOf, type CauseId, type Failure } from './causes';
 import type { Random } from './random';
-import type { Message, Minutes, RoleName } from './types';
+import type { Message, Minutes, RoleName, Source } from './types';
 
 export type Role = (message: Message, world: World) => void;
 
@@ -17,8 +17,8 @@ export class World {
     seatings: [], orders: [], tickets: [], events: [], supplies: [], readings: [], complaints: [],
   };
   readonly complaintCauses: { complaintId: number; cause: CauseId | null }[] = [];
-  /** Latest labels in use, such as the current beef delivery or a clean dish rack. */
-  readonly stock = new Map<string, string>();
+  /** Supplies in use now. Each key has a few to choose from. */
+  readonly stock = new Map<string, Partial<Source>[]>();
   /** Batches and racks that went wrong, and why. */
   readonly spoiled = new Map<string, CauseId>();
 
@@ -72,11 +72,19 @@ export class World {
     this.touched.set(orderId, cause);
   }
 
-  /** Is this failure happening now, to this order? Asking also notes the blame. */
-  isBroken(cause: CauseId, orderId: number): boolean {
-    const active = this.isActive(cause);
+  /**
+   * Is this failure happening now, to this order? Asking also notes the blame.
+   * Causes tied to one piece of equipment only count when the order used it.
+   */
+  isBroken(cause: CauseId, orderId: number, used?: string | null): boolean {
+    const active = this.isActive(cause) && (culpritOf(cause) === undefined || culpritOf(cause) === used);
     if (active) this.blame(cause, orderId);
     return active;
+  }
+
+  /** Is this failure spoiling supplies made with, or sent by, this culprit right now? */
+  isBrokenSupply(cause: CauseId, used: string): boolean {
+    return this.isActive(cause) && culpritOf(cause) === used;
   }
 
   trueCause(orderId: number): CauseId | null {

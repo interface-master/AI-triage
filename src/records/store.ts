@@ -24,11 +24,12 @@ export async function saveEvening(pool: Pool, records: Records, answerKey: Answe
     await insert(client, id, 'records.seatings', records.seatings.map((r) => ({ table_no: r.table, party_size: r.partySize, at: clock(r.at) })));
     await insert(client, id, 'records.orders', records.orders.map((r) => ({
       order_id: r.orderId, dish_id: r.dishId, table_no: r.table, seat: r.seat, dish: r.dish,
-      course: r.course, waiter_note: r.waiterNote, entered_at: clock(r.enteredAt),
+      course: r.course, waiter_note: r.waiterNote, entered_at: clock(r.enteredAt), terminal: r.terminal, pager: r.pager,
     })));
     await insert(client, id, 'records.station_tickets', records.tickets.map((r) => ({
       component_id: r.componentId, dish_id: r.dishId, order_id: r.orderId, station: r.station, item: r.item,
-      note: r.note, due_at: clock(r.dueAt), lot: r.lot, prep_batch: r.prepBatch, rack: r.rack,
+      note: r.note, due_at: clock(r.dueAt), burner: r.burner, supplier: r.supplier, lot: r.lot,
+      tub: r.tub, prep_batch: r.prepBatch, washer: r.washer, shelf: r.shelf, rack: r.rack,
     })));
     await insert(client, id, 'records.plate_events', records.events.map((r) => ({
       role: r.role, event: r.event, at: clock(r.at), table_no: r.table, order_id: r.orderId,
@@ -37,7 +38,7 @@ export async function saveEvening(pool: Pool, records: Records, answerKey: Answe
     await insert(client, id, 'records.supplies', records.supplies.map((r) => ({ ...r, at: clock(r.at) })));
     await insert(client, id, 'records.equipment_readings', records.readings.map((r) => ({ ...r, at: clock(r.at) })));
     await insert(client, id, 'records.complaints', records.complaints.map((r) => ({
-      complaint_id: r.id, table_no: r.table, order_id: r.orderId, text: r.text, at: clock(r.at),
+      complaint_id: r.id, table_no: r.table, seat: r.seat, order_id: r.orderId, text: r.text, at: clock(r.at),
     })));
 
     await insert(client, id, 'answer_key.evenings', [{ seed: answerKey.seed }]);
