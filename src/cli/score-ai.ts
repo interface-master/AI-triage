@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { decideWithAI, type AskModel } from '../clerk/agent';
+import { decideWithAI, UnusableAnswer, type Answer, type AskModel } from '../clerk/agent';
 import { pickCases, type TestCase } from '../clerk/cases';
 import { connectGemini, DailyLimitReached } from '../clerk/gemini';
+import { connectOllama } from '../clerk/ollama';
 import { writePrompt } from '../clerk/prompt';
 import { decideByRules } from '../clerk/rules';
 import { saveAnswers } from '../clerk/saved-answers';
@@ -13,10 +14,13 @@ import type { RoleName } from '../sim/types';
 import { fail, wholeNumber } from './options';
 import { printResults } from './results';
 
-const THINKING = ['minimal', 'low', 'medium', 'high'];
+const GEMINI_THINKING = ['minimal', 'low', 'medium', 'high'];
+const LOCAL_THINKING = ['off', 'on', 'low', 'medium', 'high', 'xhigh'];
+const NO_ANSWER = 'nobody';
 const COLUMNS = ['Rules 1', 'AI agent 1', 'Rules 2', 'AI agent 2'];
 
-interface Mistake { cause: CauseId; guess: RoleName; reason: string }
+type Guess = RoleName | typeof NO_ANSWER;
+interface Mistake { cause: CauseId; guess: Guess; reason: string }
 
 /** Scores the AI versions of agents 1 and 2 beside the hand-written rules, on the same complaints. */
 async function main(): Promise<void> {
@@ -33,9 +37,8 @@ async function main(): Promise<void> {
   });
   const cases = pickCases(wholeNumber(values.cases, 'cases', 1), wholeNumber(values.seed, 'seed', 0));
   const requestsPerMinute = wholeNumber(values['per-minute'], 'per-minute', 1);
-  if (!/^[\w.-]+$/.test(values.model)) throw new Error(`"${values.model}" is not a model name`);
-  const { thinking } = values;
-  if (thinking !== undefined && !THINKING.includes(thinking)) throw new Error(`--thinking must be ${THINKING.join(', ')}`);
+  const { model, thinking } = values;
+  if (!/^[\w./:-]+$/.test(model)) throw new Error(`"${model}" is not a model name`);
 
   if (values.preview) {
     const { records, complaint } = cases[0]!;
@@ -45,15 +48,13 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (existsSync('.env')) process.loadEnvFile('.env');
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('Set GEMINI_API_KEY in a file named .env. See .env.example. To see the prompts without a key, add --preview.');
   // Each setting has its own file, so answers from one are never mistaken for another's.
-  const name = thinking ? `${values.model}-${thinking}` : values.model;
-  const ask = saveAnswers(connectGemini({ apiKey, model: values.model, requestsPerMinute, thinking }), `answers/${name}.jsonl`);
+  const name = thinking ? `${model}-${thinking}` : model;
+  const ask = saveAnswers(connect(model, thinking, requestsPerMinute), `answers/${name.replace(/[/:]/g, '_')}.jsonl`);
 
   const results = new Map<CauseId, Score[]>();
   const mistakes: Mistake[] = [];
+  const startedAt = Date.now();
   let done = 0;
   try {
     for (const testCase of cases) {
@@ -64,10 +65,11 @@ async function main(): Promise<void> {
         score.complaints += 1;
         if (guesses[i] === CAUSES[testCase.cause].role) score.correct += 1;
       });
-      const guess = guesses.at(-1) as RoleName;
+      const guess = guesses.at(-1) as Guess;
       if (guess !== CAUSES[testCase.cause].role) mistakes.push({ cause: testCase.cause, guess, reason });
       done += 1;
-      process.stderr.write(`\r${done} of ${cases.length} complaints`);
+      const minutesLeft = Math.ceil(((Date.now() - startedAt) / done) * (cases.length - done) / 60_000);
+      process.stderr.write(`\r${done} of ${cases.length} complaints, about ${minutesLeft} min left   `);
     }
     process.stderr.write('\n');
   } catch (error) {
@@ -81,6 +83,19 @@ async function main(): Promise<void> {
   if (values.mistakes) printMistakes(mistakes);
 }
 
+/** Gemini models run at Google. Any other name is a model running on this computer with Ollama. */
+function connect(model: string, thinking: string | undefined, requestsPerMinute: number): AskModel {
+  if (existsSync('.env')) process.loadEnvFile('.env');
+  const gemini = model.startsWith('gemini-');
+  const allowed = gemini ? GEMINI_THINKING : LOCAL_THINKING;
+  if (thinking !== undefined && !allowed.includes(thinking)) throw new Error(`For ${model}, --thinking must be one of: ${allowed.join(', ')}`);
+  if (!gemini) return connectOllama({ model, thinking, url: process.env.OLLAMA_URL || 'http://localhost:11434' });
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error('Set GEMINI_API_KEY in a file named .env. See .env.example. To see the prompts without a key, add --preview.');
+  return connectGemini({ apiKey, model, requestsPerMinute, thinking });
+}
+
 /** Shows who AI agent 2 blamed instead, with one of its reasons for each. */
 function printMistakes(mistakes: Mistake[]): void {
   console.log('\nWho AI agent 2 blamed by mistake');
@@ -92,16 +107,26 @@ function printMistakes(mistakes: Mistake[]): void {
   }
 }
 
-async function decideAll({ records, complaint }: TestCase, ask: AskModel): Promise<{ guesses: RoleName[]; reason: string }> {
-  const guesses: RoleName[] = [];
+async function decideAll({ records, complaint }: TestCase, ask: AskModel): Promise<{ guesses: Guess[]; reason: string }> {
+  const guesses: Guess[] = [];
   let reason = '';
   for (const level of [1, 2] as const) {
     const view = buildCase(records, complaint, level);
-    const answer = await decideWithAI(view, ask);
+    const answer = await answerOrNobody(decideWithAI(view, ask));
     guesses.push(decideByRules(view), answer.role);
     reason = answer.reason;
   }
   return { guesses, reason };
+}
+
+/** An answer we can't use counts as wrong, instead of stopping the whole run. */
+async function answerOrNobody(answer: Promise<Answer>): Promise<{ role: Guess; reason: string }> {
+  try {
+    return await answer;
+  } catch (error) {
+    if (error instanceof UnusableAnswer) return { role: NO_ANSWER, reason: error.message };
+    throw error;
+  }
 }
 
 main().catch(fail);

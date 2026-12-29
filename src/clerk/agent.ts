@@ -6,6 +6,9 @@ export interface Answer { reason: string; role: RoleName }
 /** Sends a prompt to an AI model and returns JSON text that fits the schema. */
 export type AskModel = (prompt: string, schema: object) => Promise<string>;
 
+/** The model replied, but not with a reason and a real role. */
+export class UnusableAnswer extends Error {}
+
 /** The reason comes first, so the model thinks before it picks a role. */
 const ANSWER_SCHEMA = {
   type: 'object',
@@ -24,10 +27,10 @@ function readAnswer(text: string): Answer {
   try {
     answer = JSON.parse(text) as Partial<Answer> | null;
   } catch {
-    throw new Error(`The model's answer was not JSON: ${text.slice(0, 200)}`);
+    throw new UnusableAnswer(`The model's answer was not JSON: ${text.slice(0, 200)}`);
   }
   if (typeof answer?.reason !== 'string' || !ROLES.includes(answer.role as RoleName)) {
-    throw new Error(`The model's answer was not usable: ${text.slice(0, 200)}`);
+    throw new UnusableAnswer(`The model's answer was not usable: ${text.slice(0, 200)}`);
   }
   return { reason: answer.reason, role: answer.role as RoleName };
 }

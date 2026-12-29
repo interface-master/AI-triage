@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decideWithAI } from '../src/clerk/agent';
+import { decideWithAI, UnusableAnswer } from '../src/clerk/agent';
 import { pickCases } from '../src/clerk/cases';
 import { connectGemini, DailyLimitReached } from '../src/clerk/gemini';
+import { connectOllama } from '../src/clerk/ollama';
 import { writePrompt } from '../src/clerk/prompt';
 import { saveAnswers } from '../src/clerk/saved-answers';
 import { buildCase } from '../src/clerk/views';
@@ -108,5 +109,48 @@ describe('the Gemini connection', () => {
     const { ask, send } = connect(Response.json({ error: { message: 'API key not valid' } }, { status: 400 }));
     await expect(ask('hello', {})).rejects.toThrow('API key not valid');
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the local model connection', () => {
+  const reply = (...parts: string[]): Response =>
+    new Response([...parts.map((content) => JSON.stringify({ message: { content } })), '{"done":true}'].join('\n'));
+  const connect = (thinking: string | undefined, ...replies: Response[]) => {
+    const send = jest.fn(async (_url: string, _init: RequestInit) => replies.shift() as Response);
+    const ask = connectOllama({ model: 'qwen', url: 'http://localhost:11434', thinking, fetch: send as unknown as typeof fetch });
+    return { ask, sent: (i: number) => JSON.parse(String(send.mock.calls[i]![1].body)), send };
+  };
+
+  test('joins an answer that arrives in pieces, and removes a code fence', async () => {
+    await expect(connect(undefined, reply('```json\n{"a"', ':1}\n```')).ask('hello', {})).resolves.toBe('{"a":1}');
+  });
+
+  test.each([['off', false], ['on', true], ['low', 'low'], [undefined, undefined]])('sends thinking "%s" as %s', async (thinking, expected) => {
+    const { ask, sent } = connect(thinking, reply('{}'));
+    await ask('hello', {});
+    expect(sent(0).think).toBe(expected);
+  });
+
+  test('asks again with a new seed when the model thinks but does not answer', async () => {
+    const { ask, sent } = connect('on', reply(''), reply('{}'));
+    await expect(ask('hello', {})).resolves.toBe('{}');
+    expect([sent(0).options.seed, sent(1).options.seed]).toEqual([0, 1]);
+  });
+
+  test('gives up after three tries, which counts as a wrong answer', async () => {
+    const { ask, send } = connect('on', reply(''), reply(''), reply(''));
+    await expect(ask('hello', {})).resolves.toBe('');
+    expect(send).toHaveBeenCalledTimes(3);
+    await expect(decideWithAI(view(1), async () => '')).rejects.toThrow(UnusableAnswer);
+  });
+
+  test('says how to fix a missing model, or Ollama not running', async () => {
+    await expect(connect('on', Response.json({ error: 'not found' }, { status: 404 })).ask('hello', {})).rejects.toThrow('ollama pull qwen');
+    const refused = connectOllama({ model: 'qwen', url: 'http://localhost:1' });
+    await expect(refused('hello', {})).rejects.toThrow('Is it running?');
+  });
+
+  test('reports an error that arrives part way through', async () => {
+    await expect(connect('on', new Response('{"message":{"content":"{"}}\n{"error":"out of memory"}')).ask('hello', {})).rejects.toThrow('out of memory');
   });
 });
