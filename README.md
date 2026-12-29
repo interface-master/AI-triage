@@ -127,11 +127,11 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 Local models have no daily limit and need no key. Install [Ollama](https://ollama.com), download a model, and name it:
 
 ```sh
-ollama pull qwen4:35b-a3b
-npm run score:ai -- --model qwen4:35b-a3b --thinking off --cases 2
+ollama pull qwen3.5:9b
+npm run score:ai -- --model qwen3.5:9b --thinking off --cases 2
 ```
 
-Any model name that doesn't start with `gemini-` goes to Ollama. Qwen4 needs a Mac with about 36 GB of memory and Ollama 0.40.22 or newer. With 16 GB, try `qwen3.5:9b`. If Ollama runs on another machine, set `OLLAMA_URL`.
+Any model name that doesn't start with `gemini-` goes to Ollama. This one is about 7 GB and suits a Mac with 16 GB of memory. Use Ollama 0.31.2 or newer, because older versions can ignore the answer format when thinking is off. If Ollama runs on another machine, set `OLLAMA_URL`.
 
 The same question always gets the saved answer, so a second run is instant. Change the prompt and it asks again.
 
