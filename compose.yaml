@@ -1,0 +1,27 @@
+# One container runs every restaurant role. The other is the database.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: restaurant
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only}
+      POSTGRES_DB: restaurant
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - records:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U restaurant"]
+      interval: 2s
+      retries: 20
+
+  restaurant:
+    build: .
+    environment:
+      DATABASE_URL: postgres://restaurant:${POSTGRES_PASSWORD:-local-only}@db:5432/restaurant
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  records:
