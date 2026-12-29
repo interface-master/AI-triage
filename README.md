@@ -11,7 +11,8 @@ A kitchen behaves like a set of connected services. One order passes through man
 - [x] A history of solved tickets, many of them misfiled at first
 - [x] Records in PostgreSQL, with an answer key the clerk cannot read
 - [x] Hand-written stand-ins for three agents, and a score for each
-- [ ] The AI agents
+- [x] AI versions of agents 1 and 2, built but not scored yet
+- [ ] An AI version of agent 3
 - [ ] Tickets filed in Jira
 - [ ] A live React screen
 - [ ] Cloud setup with Terraform
@@ -81,7 +82,7 @@ A past ticket records who it was first filed to, why they turned it down, who re
 
 So agent 3 learns which log entry to check. About 3% of past tickets were closed with the wrong answer, as in real life.
 
-`src/clerk/views.ts` enforces what each agent can see. For now the decisions come from hand-written rules, which show what each layer of context is worth before any AI is involved:
+`src/clerk/views.ts` enforces what each agent can see. The first scores come from hand-written rules, which show what each layer of context is worth before any AI is involved:
 
 ```sh
 npm run score -- --evenings 60 --wait 30
@@ -97,6 +98,30 @@ npm run score -- --evenings 60 --wait 30
 
 **Read the averages with care.** They depend on how many failures of each kind we chose to include, so compare the two groups instead. Agent 3 also does well because the same equipment fails again. Ticket history can't help with a problem nobody has seen before.
 
+## The AI agents
+
+Agents 1 and 2 also have AI versions. Both get the same instructions and the same list of [what each role does](src/clerk/role-guide.ts). Only the context differs. To read exactly what they are asked, with no key needed:
+
+```sh
+npm run score:ai -- --preview
+```
+
+To score them, get a free key from [Google AI Studio](https://aistudio.google.com), copy `.env.example` to `.env`, and put the key in it. Then:
+
+```sh
+npm run score:ai
+```
+
+This tries 10 complaints for each failure and scores the rules on the same complaints for comparison. It makes 260 requests, so at 10 a minute it takes at least 26 minutes. Answers are saved in `answers/` as they arrive. If the run stops or reaches the daily limit, run the same command again and it carries on.
+
+| Option | What it does |
+| --- | --- |
+| `--cases` | Complaints for each failure. The default is 10 |
+| `--model` | Any Gemini model. The default is `gemini-3.5-flash-lite` |
+| `--per-minute` | Requests a minute. The default is 10 |
+
+Google may use what you send on the free tier to improve its products. Everything sent here is made up.
+
 ## Keeping the test fair
 
 - **Two database schemas.** `records` holds what a real restaurant would write down. `answer_key` holds what we broke. The `clerk` database role can read the first and has no access to the second.
@@ -111,7 +136,7 @@ npm run score -- --evenings 60 --wait 30
 | --- | --- |
 | `src/roles` | The scripts for each role |
 | `src/sim` | The clock, message queue, menu, customers and causes |
-| `src/clerk` | What each agent can see, the hand-written rules and the scoring |
+| `src/clerk` | What each agent can see, the prompts, the hand-written rules and the scoring |
 | `src/records` | Saving to PostgreSQL, and making the records messy |
 | `db/schema.sql` | Tables and permissions |
 

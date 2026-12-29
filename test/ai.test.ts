@@ -1,0 +1,102 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { decideWithAI } from '../src/clerk/agent';
+import { pickCases } from '../src/clerk/cases';
+import { connectGemini, DailyLimitReached } from '../src/clerk/gemini';
+import { writePrompt } from '../src/clerk/prompt';
+import { saveAnswers } from '../src/clerk/saved-answers';
+import { buildCase } from '../src/clerk/views';
+import { CAUSE_IDS, CAUSES, culpritOf } from '../src/sim/causes';
+
+const cases = pickCases(3, 0);
+const view = (level: 1 | 2) => buildCase(cases[0]!.records, cases[0]!.complaint, level);
+
+describe('the test cases', () => {
+  test('cover every failure equally, and any early stop covers them evenly', () => {
+    expect(cases).toHaveLength(CAUSE_IDS.length * 3);
+    expect(cases.slice(0, CAUSE_IDS.length).map((c) => c.cause)).toEqual(CAUSE_IDS);
+  });
+});
+
+describe('the prompts', () => {
+  test('agent 1 is not told anything from the logs', () => {
+    for (const { records, complaint } of cases) {
+      const prompt = writePrompt(buildCase(records, complaint, 1));
+      expect(prompt).toContain(complaint.text);
+      expect(prompt).not.toMatch(/# Logs|terminal-\d|pager-\d|burner-\d|tub-|washer-\d|shelf-\d/);
+    }
+  });
+
+  test('agent 2 is shown the faulty equipment, but not that it is faulty', () => {
+    for (const { records, complaint, cause } of cases) {
+      const prompt = writePrompt(buildCase(records, complaint, 2));
+      const culprit = culpritOf(cause);
+      if (culprit) expect(prompt).toContain(culprit);
+      expect(prompt).not.toContain(CAUSES[cause].summary);
+      expect(prompt).not.toContain(CAUSES[cause].sign);
+      expect(prompt).not.toContain(cause);
+    }
+  });
+});
+
+describe('reading the answer', () => {
+  test('accepts a known role with a reason', async () => {
+    await expect(decideWithAI(view(1), async () => '{"reason":"It was slow.","role":"waiter"}')).resolves.toEqual({ reason: 'It was slow.', role: 'waiter' });
+  });
+
+  test.each(['{"reason":"x","role":"chef"}', '{"role":"waiter"}', 'null', 'waiter'])('refuses %s', async (text) => {
+    await expect(decideWithAI(view(1), async () => text)).rejects.toThrow(/answer was not/);
+  });
+});
+
+describe('saved answers', () => {
+  test('are reused after a restart, and only for the same question', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'answers-'));
+    try {
+      const file = join(folder, 'model.jsonl');
+      const model = jest.fn(async (prompt: string) => `answer to ${prompt}`);
+      await saveAnswers(model, file)('one', {});
+      const restarted = saveAnswers(model, file);
+      expect(await restarted('one', {})).toBe('answer to one');
+      expect(await restarted('two', {})).toBe('answer to two');
+      expect(model).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
+  });
+});
+
+describe('the Gemini connection', () => {
+  const good = (): Response => Response.json({ candidates: [{ content: { parts: [{ text: 'thinking', thought: true }, { text: '{}' }] } }] });
+  const limited = (quotaId: string): Response =>
+    Response.json({ error: { message: 'Slow down', details: [{ violations: [{ quotaId }] }, { retryDelay: '7s' }] } }, { status: 429 });
+  const connect = (...replies: Response[]) => {
+    const send = jest.fn(async () => replies.shift() as Response);
+    const sleep = jest.fn(async () => {});
+    return { send, sleep, ask: connectGemini({ apiKey: 'key', model: 'm', requestsPerMinute: 60_000, fetch: send as unknown as typeof fetch, sleep }) };
+  };
+
+  test('returns the answer without the model\'s thoughts', async () => {
+    await expect(connect(good()).ask('hello', {})).resolves.toBe('{}');
+  });
+
+  test('waits as long as it is told to, then tries again', async () => {
+    const { ask, send, sleep } = connect(limited('PerMinute'), good());
+    await expect(ask('hello', {})).resolves.toBe('{}');
+    expect(sleep).toHaveBeenCalledWith(7000);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  test('stops at the daily limit', async () => {
+    const { ask, send } = connect(limited('RequestsPerDay-FreeTier'));
+    await expect(ask('hello', {})).rejects.toThrow(DailyLimitReached);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not retry a bad key', async () => {
+    const { ask, send } = connect(Response.json({ error: { message: 'API key not valid' } }, { status: 400 }));
+    await expect(ask('hello', {})).rejects.toThrow('API key not valid');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});

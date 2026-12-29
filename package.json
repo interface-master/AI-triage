@@ -7,6 +7,7 @@
     "demo": "tsx src/cli/demo.ts",
     "simulate": "tsx src/cli/simulate.ts",
     "score": "tsx src/cli/score.ts",
+    "score:ai": "tsx src/cli/score-ai.ts",
     "typecheck": "tsc --noEmit",
     "test": "jest"
   },
