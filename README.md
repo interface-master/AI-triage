@@ -7,9 +7,10 @@ A kitchen behaves like a set of connected services. One order passes through man
 ## Status
 
 - [x] A calm restaurant with 15 roles
-- [x] Three failures that all cause the same complaint: "My steak was cold"
+- [x] Six failures, including three that no single order can explain
 - [x] Records in PostgreSQL, with an answer key the clerk cannot read
-- [ ] The clerk, scored against simple rules
+- [x] Hand-written stand-ins for three agents, and a score for each
+- [ ] The AI agents
 - [ ] All 12 failures, with tickets filed in Jira
 - [ ] A live React screen
 - [ ] Cloud setup with Terraform
@@ -24,7 +25,7 @@ npm install
 npm run demo -- --seed 5 --cause saute-runs-late
 ```
 
-This prints one complaint and the timeline behind it. Work out who should get the ticket, then add `--answer` to check. Other causes are `grill-starts-early`, `expediter-overwhelmed` and `none`.
+This prints one complaint and the timeline behind it. Work out who should get the ticket, then add `--answer` to check. Other causes are `grill-starts-early`, `expediter-overwhelmed`, `heat-lamp-fails`, `prep-doubles-salt`, `dishwasher-skips-rinse` and `none`.
 
 To fill a database with evenings, use Docker:
 
@@ -44,15 +45,32 @@ To choose how many evenings to add:
 docker compose run --rm restaurant npm run simulate -- --evenings 100 --seed 1000
 ```
 
-## Three causes, one complaint
+## What can go wrong
 
 | What we break | Who should get the ticket | What gives it away |
 | --- | --- | --- |
 | Grill cooks too early | Grill | The steak finished long before the order was due |
 | Sauté falls behind | Sauté | Everything else sat waiting for the side or sauce |
 | Expediter is overwhelmed | Expediter | The course was ready, but the waiter was called late |
+| Heat lamp fails | Maintenance | Every step was on time, but several tables got cold food |
+| Prep doubles the salt | Prep cook | Salty dishes from different stations share a batch |
+| Dishwasher skips the rinse | Dishwasher | Strange-tasting drinks and dishes share a rack |
 
-Nothing in the code says "complain now". Food cools while it waits, and customers complain when it arrives too cold.
+The first four lead to the same complaint: the food was cold. Nothing in the code says "complain now". Food cools while it waits, and customers complain when it arrives too cold.
+
+## Three agents, each with more context
+
+| Agent | What it sees | In a software team |
+| --- | --- | --- |
+| 1 | The complaint and who made the item | Reading each service's README |
+| 2 | Plus that table's timeline | Adding logs and metrics |
+| 3 | Plus earlier complaints, shared batches and racks, and equipment readings | Adding incident history and shared systems |
+
+`src/clerk/views.ts` enforces these limits. For now the decisions come from hand-written rules, which show what each layer of context is worth before any AI is involved:
+
+```sh
+npm run score
+```
 
 ## Keeping the test fair
 
@@ -67,6 +85,7 @@ Nothing in the code says "complain now". Food cools while it waits, and customer
 | --- | --- |
 | `src/roles` | The scripts for each role |
 | `src/sim` | The clock, message queue, menu, customers and causes |
+| `src/clerk` | What each agent can see, the hand-written rules and the scoring |
 | `src/records` | Saving to PostgreSQL, and making the records messy |
 | `db/schema.sql` | Tables and permissions |
 

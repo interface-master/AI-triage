@@ -6,6 +6,7 @@
   "scripts": {
     "demo": "tsx src/cli/demo.ts",
     "simulate": "tsx src/cli/simulate.ts",
+    "score": "tsx src/cli/score.ts",
     "typecheck": "tsc --noEmit",
     "test": "jest"
   },

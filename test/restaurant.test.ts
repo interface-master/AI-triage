@@ -1,5 +1,5 @@
 import type { Records } from '../src/records/types';
-import { CAUSE_IDS, type CauseId } from '../src/sim/causes';
+import { CAUSE_IDS } from '../src/sim/causes';
 import { runEvening } from '../src/sim/restaurant';
 import { ROLES } from '../src/sim/types';
 
@@ -54,6 +54,10 @@ test('the same seed replays the same evening', () => {
   expect(runEvening(options)).toEqual(runEvening(options));
 });
 
+/** Failures that end in the same kind of complaint, so the words alone don't settle it. */
+const TIMELINE_CAUSES = ['grill-starts-early', 'saute-runs-late', 'expediter-overwhelmed'] as const;
+const COLD_CAUSES = [...TIMELINE_CAUSES, 'heat-lamp-fails'] as const;
+
 describe.each(CAUSE_IDS)('when %s', (cause) => {
   const evenings = SEEDS.map((seed) => runEvening({ seed, cause }));
 
@@ -66,26 +70,36 @@ describe.each(CAUSE_IDS)('when %s', (cause) => {
     const correct = causes.filter((c) => c === cause).length;
     expect(correct / causes.length).toBeGreaterThan(0.99);
   });
+});
 
-  test('the complaint sounds the same as for the other causes', () => {
-    const texts = (id: CauseId): Set<string> => new Set(SEEDS.flatMap((seed) => runEvening({ seed, cause: id }).records.complaints.map((c) => c.text)));
-    const mine = texts(cause);
-    for (const other of CAUSE_IDS.filter((id) => id !== cause)) {
-      expect([...texts(other)].some((text) => mine.has(text))).toBe(true);
+test('all four cold-food failures can produce the same sentence', () => {
+  const texts = COLD_CAUSES.map((cause) => new Set(SEEDS.flatMap((seed) => runEvening({ seed, cause }).records.complaints.map((c) => c.text))));
+  const shared = [...texts[0]!].filter((text) => texts.every((set) => set.has(text)));
+  expect(shared.length).toBeGreaterThan(0);
+});
+
+test('customers never name the shared causes', () => {
+  for (const cause of ['prep-doubles-salt', 'dishwasher-skips-rinse'] as const) {
+    const evenings = SEEDS.map((seed) => runEvening({ seed, cause }));
+    const stations = new Set(evenings.flatMap(({ records }) => records.complaints.map((c) =>
+      records.tickets.find((t) => t.orderId === c.orderId && c.text.includes(t.item))!.station)));
+    expect(stations.size).toBeGreaterThan(1);
+    for (const { records } of evenings) {
+      for (const { text } of records.complaints) expect(text).not.toMatch(/soap|detergent|rinse|batch|seasoning/i);
     }
-  });
+  }
+});
 
-  test('complete records are enough to tell which role is responsible', () => {
-    const complaints = evenings.flatMap((e) =>
-      e.answerKey.complaintCauses.filter((c) => c.cause).map((c) => readTimeline(e.records, c.complaintId)),
-    );
-    const correct = complaints.filter((found) => found === cause).length;
-    expect(correct / complaints.length).toBeGreaterThan(0.95);
+test.each(TIMELINE_CAUSES)('with complete records, one timeline is enough to spot %s', (cause) => {
+  const found = SEEDS.flatMap((seed) => {
+    const { records, answerKey } = runEvening({ seed, cause });
+    return answerKey.complaintCauses.filter((c) => c.cause).map((c) => readTimeline(records, c.complaintId));
   });
+  expect(found.filter((c) => c === cause).length / found.length).toBeGreaterThan(0.95);
 });
 
 /** A person's reasoning with perfect records: find the biggest unexplained delay. */
-function readTimeline(records: Records, complaintId: number): CauseId {
+function readTimeline(records: Records, complaintId: number): (typeof TIMELINE_CAUSES)[number] {
   const complaint = records.complaints.find((c) => c.id === complaintId)!;
   const named = records.tickets.find((t) => t.orderId === complaint.orderId && complaint.text.includes(t.item))!;
   const course = records.orders.find((o) => o.dishId === named.dishId)!.course;
@@ -95,10 +109,10 @@ function readTimeline(records: Records, complaintId: number): CauseId {
   const allReady = Math.max(...events.filter((e) => e.event === 'finished').map((e) => e.at));
   const called = events.find((e) => e.event === 'called')!.at;
 
-  const delays: Record<CauseId, number> = {
+  const delays: Record<(typeof TIMELINE_CAUSES)[number], number> = {
     'grill-starts-early': due - Math.min(due, ...finished('grill')),
     'saute-runs-late': Math.max(due, ...finished('saute')) - due,
     'expediter-overwhelmed': called - allReady,
   };
-  return CAUSE_IDS.reduce((worst, id) => (delays[id] > delays[worst] ? id : worst));
+  return TIMELINE_CAUSES.reduce((worst, id) => (delays[id] > delays[worst] ? id : worst));
 }

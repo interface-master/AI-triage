@@ -19,6 +19,8 @@ export class World {
   readonly complaintCauses: { complaintId: number; cause: CauseId | null }[] = [];
   /** Latest labels in use, such as the current beef delivery or a clean dish rack. */
   readonly stock = new Map<string, string>();
+  /** Batches and racks that went wrong, and why. */
+  readonly spoiled = new Map<string, CauseId>();
 
   private queue: Scheduled[] = [];
   private sequence = 0;
@@ -60,15 +62,20 @@ export class World {
     this.records.events.push({ ...event, at });
   }
 
-  /**
-   * Is this cause active now? Asking also notes that the order was affected,
-   * which is how the answer key knows the true cause of a later complaint.
-   */
+  /** Is this failure happening at the given time? */
+  isActive(cause: CauseId, at: Minutes = this.now): boolean {
+    return this.failures.some((failure) => failure.cause === cause && at >= failure.startsAt && at < failure.endsAt);
+  }
+
+  /** Notes that a failure affected an order, so the answer key knows the cause of a later complaint. */
+  blame(cause: CauseId, orderId: number): void {
+    this.touched.set(orderId, cause);
+  }
+
+  /** Is this failure happening now, to this order? Asking also notes the blame. */
   isBroken(cause: CauseId, orderId: number): boolean {
-    const active = this.failures.some(
-      (failure) => failure.cause === cause && this.now >= failure.startsAt && this.now < failure.endsAt,
-    );
-    if (active) this.touched.set(orderId, cause);
+    const active = this.isActive(cause);
+    if (active) this.blame(cause, orderId);
     return active;
   }
 

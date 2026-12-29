@@ -14,6 +14,18 @@ export const CAUSES = {
     role: 'expediter',
     summary: 'Complete orders sit on the pass because nobody calls the waiter.',
   },
+  'heat-lamp-fails': {
+    role: 'maintenance',
+    summary: 'The heat lamp over the pass is off, so every plate cools quickly while it waits.',
+  },
+  'prep-doubles-salt': {
+    role: 'prep-cook',
+    summary: 'A batch of seasoning mix has twice the salt, and several stations use it.',
+  },
+  'dishwasher-skips-rinse': {
+    role: 'dishwasher',
+    summary: 'Racks of dishes and glasses come out with detergent still on them.',
+  },
 } as const satisfies Record<string, { role: RoleName; summary: string }>;
 
 export type CauseId = keyof typeof CAUSES;

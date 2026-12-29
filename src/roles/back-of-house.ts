@@ -13,16 +13,20 @@ export function createPurchasing(): Role {
   };
 }
 
-/** Makes marinades and stock in batches, with a fresh batch part way through the evening. */
+const BATCH_LASTS = 45;
+
+/** Makes seasoning mix in batches. Several stations use the same batch. */
 export function createPrepCook(): Role {
   let batch = 0;
   return (message, world) => {
     if (message.type !== 'open') return;
     batch += 1;
     for (const base of BASES) {
-      supply(world, 'prep-cook', 'prep-batch', base, `base:${base}`, `${base.toUpperCase()}-${batch}`);
+      const label = `${base.toUpperCase().replaceAll(' ', '-')}-${batch}`;
+      supply(world, 'prep-cook', 'prep-batch', base, `base:${base}`, label);
+      if (world.isActive('prep-doubles-salt')) world.spoiled.set(label, 'prep-doubles-salt');
     }
-    if (batch === 1) world.send('prep-cook', { type: 'open' }, world.closesAt / 2);
+    if (world.now + BATCH_LASTS < world.closesAt) world.send('prep-cook', { type: 'open' }, BATCH_LASTS);
   };
 }
 
@@ -32,7 +36,9 @@ export function createDishwasher(): Role {
   let dirty = 0;
   const wash = (world: World): void => {
     racks += 1;
-    supply(world, 'dishwasher', 'rack', 'dishes and glasses', `rack:${((racks - 1) % 3) + 1}`, `RACK-${racks}`);
+    const label = `RACK-${racks}`;
+    supply(world, 'dishwasher', 'rack', 'dishes and glasses', `rack:${((racks - 1) % 3) + 1}`, label);
+    if (world.isActive('dishwasher-skips-rinse')) world.spoiled.set(label, 'dishwasher-skips-rinse');
   };
   return (message, world) => {
     if (message.type === 'open') for (let i = 0; i < 3; i++) wash(world);
@@ -54,7 +60,7 @@ export function createMaintenance(): Role {
       world.records.readings.push({ equipment, celsius: Math.round(celsius * 10) / 10, at: world.now });
     };
     read('walk-in fridge', world.random.between(2.5, 4));
-    read('heat lamp', world.random.between(58, 63));
+    read('heat lamp', world.isActive('heat-lamp-fails') ? world.random.between(22, 28) : world.random.between(58, 63));
     if (world.now < world.closesAt) world.send('maintenance', { type: 'check-equipment' }, 15);
   };
 }
