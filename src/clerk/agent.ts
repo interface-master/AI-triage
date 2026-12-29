@@ -1,5 +1,5 @@
 import { ROLES, type RoleName } from '../sim/types';
-import { writePrompt } from './prompt';
+import { writePrompt, type PromptOptions } from './prompt';
 import type { CaseView } from './views';
 
 export interface Answer { reason: string; role: RoleName }
@@ -17,8 +17,8 @@ const ANSWER_SCHEMA = {
   propertyOrdering: ['reason', 'role'],
 };
 
-export async function decideWithAI(view: CaseView, ask: AskModel): Promise<Answer> {
-  return readAnswer(await ask(writePrompt(view), ANSWER_SCHEMA));
+export async function decideWithAI(view: CaseView, ask: AskModel, options?: PromptOptions): Promise<Answer> {
+  return readAnswer(await ask(writePrompt(view, options), ANSWER_SCHEMA));
 }
 
 /** Models can break the rules, so never trust the shape of an answer. */

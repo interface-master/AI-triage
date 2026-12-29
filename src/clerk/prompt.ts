@@ -1,15 +1,22 @@
 import { clock } from '../records/store';
 import { ROLES, type Minutes } from '../sim/types';
+import { NORMAL_GUIDE } from './normal-guide';
 import { ROLE_GUIDE } from './role-guide';
 import type { CaseView, Logs } from './views';
 
+export interface PromptOptions {
+  /** Also describe what a good evening looks like. */
+  guide?: boolean;
+}
+
 /** Writes out everything an agent may see. All agents get the same instructions, so only the context differs. */
-export function writePrompt(view: CaseView): string {
+export function writePrompt(view: CaseView, { guide = false }: PromptOptions = {}): string {
   if (view.tickets) throw new Error('The AI version of agent 3 is not built yet');
   const { complaint, item, logs } = view;
   return [
     'You handle complaints at a restaurant. Decide which one role should get the ticket: the role that caused the problem and can fix it.',
     `# Roles\n${ROLES.map((role) => `- ${role}: ${ROLE_GUIDE[role]}`).join('\n')}`,
+    ...(guide ? [NORMAL_GUIDE] : []),
     `# Complaint\n${time(complaint.at)}, table ${complaint.table}, seat ${complaint.seat}: "${complaint.text}"\nThe ${item.name} was made by: ${item.madeBy}`,
     ...(logs ? [describeLogs(logs)] : []),
     'Give your reason in one or two sentences, then the role.',

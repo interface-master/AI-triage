@@ -4,11 +4,13 @@ import { join } from 'node:path';
 import { decideWithAI, UnusableAnswer } from '../src/clerk/agent';
 import { pickCases } from '../src/clerk/cases';
 import { connectGemini, DailyLimitReached } from '../src/clerk/gemini';
+import { NORMAL_GUIDE } from '../src/clerk/normal-guide';
 import { connectOllama } from '../src/clerk/ollama';
 import { writePrompt } from '../src/clerk/prompt';
 import { saveAnswers } from '../src/clerk/saved-answers';
 import { buildCase } from '../src/clerk/views';
 import { CAUSE_IDS, CAUSES, culpritOf } from '../src/sim/causes';
+import { runEvening } from '../src/sim/restaurant';
 
 const cases = pickCases(3, 0);
 const view = (level: 1 | 2) => buildCase(cases[0]!.records, cases[0]!.complaint, level);
@@ -38,6 +40,42 @@ describe('the prompts', () => {
       expect(prompt).not.toContain(CAUSES[cause].sign);
       expect(prompt).not.toContain(cause);
     }
+  });
+});
+
+describe('the guide to normal running', () => {
+  test('is left out unless asked for, and is the only change to the prompt', () => {
+    for (const level of [1, 2] as const) {
+      expect(writePrompt(view(level))).not.toContain(NORMAL_GUIDE);
+      expect(writePrompt(view(level), { guide: true }).replace(`${NORMAL_GUIDE}\n\n`, '')).toBe(writePrompt(view(level)));
+    }
+  });
+
+  test('gives no hint about the failures we inject', () => {
+    expect(NORMAL_GUIDE).not.toMatch(/terminal|pager|burner|tub|washer|shelf|supplier|salt|rinse|broken|fail/i);
+  });
+
+  test('is true on a calm evening', () => {
+    const waits = { called: [] as number[], pickedUp: [] as number[], delivered: [] as number[] };
+    for (let seed = 500; seed < 520; seed++) {
+      const { records } = runEvening({ seed });
+      for (const { equipment, celsius } of records.readings) {
+        const [low, high] = equipment === 'heat lamp' ? [58, 63] : [2, 4];
+        expect(Math.round(celsius)).toBeGreaterThanOrEqual(low!);
+        expect(Math.round(celsius)).toBeLessThanOrEqual(high!);
+      }
+      for (const course of Map.groupBy(records.events.filter((e) => e.course), (e) => `${e.orderId} ${e.course}`).values()) {
+        const at = (name: string): number => Math.max(...course.filter((e) => e.event === name).map((e) => e.at));
+        waits.called.push(at('called') - at('finished'));
+        waits.pickedUp.push(at('picked-up') - at('called'));
+        waits.delivered.push(at('delivered') - at('picked-up'));
+      }
+    }
+    // An order still open at closing time has no such step, which gives -Infinity or NaN.
+    const longest = (list: number[]): number => Math.max(...list.filter(Number.isFinite));
+    expect(longest(waits.called)).toBeLessThanOrEqual(1);
+    expect(longest(waits.pickedUp)).toBeLessThanOrEqual(2);
+    expect(longest(waits.delivered)).toBeLessThanOrEqual(1);
   });
 });
 

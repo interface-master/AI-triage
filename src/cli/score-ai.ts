@@ -4,7 +4,7 @@ import { decideWithAI, UnusableAnswer, type Answer, type AskModel } from '../cle
 import { pickCases, type TestCase } from '../clerk/cases';
 import { connectGemini, DailyLimitReached } from '../clerk/gemini';
 import { connectOllama } from '../clerk/ollama';
-import { writePrompt } from '../clerk/prompt';
+import { writePrompt, type PromptOptions } from '../clerk/prompt';
 import { decideByRules } from '../clerk/rules';
 import { saveAnswers } from '../clerk/saved-answers';
 import type { Score } from '../clerk/score';
@@ -31,19 +31,20 @@ async function main(): Promise<void> {
       model: { type: 'string', default: 'gemini-3.5-flash-lite' },
       'per-minute': { type: 'string', default: '10' },
       thinking: { type: 'string' },
+      guide: { type: 'boolean', default: false },
       mistakes: { type: 'boolean', default: false },
       preview: { type: 'boolean', default: false },
     },
   });
   const cases = pickCases(wholeNumber(values.cases, 'cases', 1), wholeNumber(values.seed, 'seed', 0));
   const requestsPerMinute = wholeNumber(values['per-minute'], 'per-minute', 1);
-  const { model, thinking } = values;
+  const { model, thinking, guide } = values;
   if (!/^[\w./:-]+$/.test(model)) throw new Error(`"${model}" is not a model name`);
 
   if (values.preview) {
     const { records, complaint } = cases[0]!;
     for (const level of [1, 2] as const) {
-      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(buildCase(records, complaint, level))}\n`);
+      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(buildCase(records, complaint, level), { guide })}\n`);
     }
     return;
   }
@@ -58,7 +59,7 @@ async function main(): Promise<void> {
   let done = 0;
   try {
     for (const testCase of cases) {
-      const { guesses, reason } = await decideAll(testCase, ask);
+      const { guesses, reason } = await decideAll(testCase, ask, { guide });
       const scores = results.get(testCase.cause) ?? COLUMNS.map(() => ({ cause: testCase.cause, complaints: 0, correct: 0 }));
       results.set(testCase.cause, scores);
       scores.forEach((score, i) => {
@@ -78,7 +79,7 @@ async function main(): Promise<void> {
     console.log(`${error.message} The answers so far are saved, so run the same command tomorrow to finish.\n`);
   }
   if (done === 0) return;
-  console.log(`Tickets sent to the right role by ${name}, on ${done} complaints.\n`);
+  console.log(`Tickets sent to the right role by ${name}${guide ? ', with the guide to normal running' : ''}, on ${done} complaints.\n`);
   printResults(COLUMNS, results);
   if (values.mistakes) printMistakes(mistakes);
 }
@@ -107,12 +108,12 @@ function printMistakes(mistakes: Mistake[]): void {
   }
 }
 
-async function decideAll({ records, complaint }: TestCase, ask: AskModel): Promise<{ guesses: Guess[]; reason: string }> {
+async function decideAll({ records, complaint }: TestCase, ask: AskModel, options: PromptOptions): Promise<{ guesses: Guess[]; reason: string }> {
   const guesses: Guess[] = [];
   let reason = '';
   for (const level of [1, 2] as const) {
     const view = buildCase(records, complaint, level);
-    const answer = await answerOrNobody(decideWithAI(view, ask));
+    const answer = await answerOrNobody(decideWithAI(view, ask, options));
     guesses.push(decideByRules(view), answer.role);
     reason = answer.reason;
   }

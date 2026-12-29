@@ -119,6 +119,7 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--cases` | Complaints for each failure. The default is 10 |
 | `--model` | A Gemini model, or one on your own computer. The default is `gemini-3.5-flash-lite` |
 | `--thinking` | How long the model thinks first. Gemini: `minimal`, `low`, `medium` or `high`. Local: `off`, `on`, or a level the model supports |
+| `--guide` | Also tell both agents what a [normal evening](src/clerk/normal-guide.ts) looks like, such as the heat lamp's usual temperature |
 | `--mistakes` | Also show who AI agent 2 blamed by mistake, and why |
 | `--per-minute` | Gemini requests a minute. The default is 10. Local models have no limit |
 
