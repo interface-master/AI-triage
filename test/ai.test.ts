@@ -88,6 +88,16 @@ describe('the Gemini connection', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  test('sends the thinking level only when one is chosen', async () => {
+    const bodies: string[] = [];
+    const send = (async (_url: string, init: RequestInit) => { bodies.push(String(init.body)); return good(); }) as unknown as typeof fetch;
+    const base = { apiKey: 'key', model: 'm', requestsPerMinute: 60_000, fetch: send, sleep: async () => {} };
+    await connectGemini(base)('hello', {});
+    await connectGemini({ ...base, thinking: 'high' })('hello', {});
+    expect(bodies[0]).not.toContain('thinkingConfig');
+    expect(JSON.parse(bodies[1]!).generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'high' });
+  });
+
   test('stops at the daily limit', async () => {
     const { ask, send } = connect(limited('RequestsPerDay-FreeTier'));
     await expect(ask('hello', {})).rejects.toThrow(DailyLimitReached);

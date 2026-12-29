@@ -11,6 +11,8 @@ export interface GeminiOptions {
   model: string;
   /** Free keys allow only a few requests a minute. */
   requestsPerMinute: number;
+  /** How long the model may think before it answers. Left out, the model uses its own default. */
+  thinking?: string;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -22,7 +24,7 @@ interface GeminiError { error?: { message?: string; details?: { retryDelay?: str
 
 /** Connects to Google's Gemini API, keeping under the limit and retrying when it is busy. */
 export function connectGemini(options: GeminiOptions): AskModel {
-  const { apiKey, model, requestsPerMinute, fetch: send = fetch, sleep = pause } = options;
+  const { apiKey, model, requestsPerMinute, thinking, fetch: send = fetch, sleep = pause } = options;
   const gap = 60_000 / requestsPerMinute;
   let nextAt = 0;
 
@@ -40,7 +42,10 @@ export function connectGemini(options: GeminiOptions): AskModel {
           headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
+            generationConfig: {
+              responseMimeType: 'application/json', responseJsonSchema: schema,
+              ...(thinking && { thinkingConfig: { thinkingLevel: thinking } }),
+            },
           }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });

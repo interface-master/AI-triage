@@ -118,6 +118,8 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | --- | --- |
 | `--cases` | Complaints for each failure. The default is 10 |
 | `--model` | Any Gemini model. The default is `gemini-3.5-flash-lite` |
+| `--thinking` | How long the model thinks first: `minimal`, `low`, `medium` or `high` |
+| `--mistakes` | Also show who AI agent 2 blamed by mistake, and why |
 | `--per-minute` | Requests a minute. The default is 10 |
 
 Google may use what you send on the free tier to improve its products. Everything sent here is made up.
