@@ -15,8 +15,8 @@ function main(): void {
   const evening = runEvening({ seed, cause: causeOption(values.cause) });
   const records = addMess(evening.records, seed);
 
-  const orders = new Set(records.orders.map((row) => row.orderId)).size;
-  console.log(`Evening ${seed}: ${orders} orders, ${records.complaints.length} complaints`);
+  const served = new Set(records.orders.map((row) => row.orderId)).size;
+  console.log(`Evening ${seed}: ${served} orders, ${records.complaints.length} complaints`);
 
   const complaint = records.complaints[0];
   if (!complaint) return;
