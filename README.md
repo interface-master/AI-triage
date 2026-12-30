@@ -12,7 +12,7 @@ A kitchen behaves like a set of connected services. One order passes through man
 - [x] Records in PostgreSQL, with an answer key the clerk cannot read
 - [x] Hand-written stand-ins for three agents, and a score for each
 - [x] AI versions of agents 1 and 2, scored with Gemini and a local model
-- [x] An AI version of agent 3, built but not scored yet
+- [x] An AI version of agent 3, [scored with a small local model](#results-so-far)
 - [ ] Tickets filed in Jira
 - [x] A live React screen
 - [ ] Cloud setup with Terraform
@@ -144,6 +144,30 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--timings` | Also give agent 2 the minutes each step took, worked out in code |
 | `--mistakes` | Also show who AI agent 2 blamed by mistake, and why |
 | `--per-minute` | Gemini requests a minute. The default is 10. Local models have no limit |
+
+### Results so far
+
+Every row used the same 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a Mac, with thinking off. The model never changed, only what it was given.
+
+| Who files the ticket | Logs point at the right role | Logs are quiet or misleading | All |
+| --- | --- | --- | --- |
+| AI agent 1: the complaint | 30.0% | 0.0% | 13.8% |
+| AI agent 2: plus the logs | 30.0% | 2.9% | 15.4% |
+| AI agent 2: plus normal values and timings | 58.3% | 4.3% | 29.2% |
+| **AI agent 3: plus past tickets** | **70.0%** | **67.1%** | **68.5%** |
+| No AI: copy the most common of 8 similar past tickets | 90.0% | 60.0% | 73.8% |
+| No AI: hand-written rules for agent 3 | 95.0% | 100.0% | 97.7% |
+
+- **Past tickets helped most,** mainly on the failures whose logs mislead.
+- **The AI hasn't beaten simple code overall.** It leads the look-up only when the logs mislead, and that lead is 5 complaints out of 70.
+- **The rules had an advantage.** They were written by someone who knew the failures. The AI wasn't told about them.
+- **These are single runs.** An earlier change was worth 8 points on one set of complaints and 23 on another, so small differences may be chance.
+
+To repeat agent 3's run:
+
+```sh
+npm run score:ai -- --model qwen3.5:9b --thinking off --seed 1000 --agents 3 --guide --timings
+```
 
 ### How agent 3 uses past tickets
 
