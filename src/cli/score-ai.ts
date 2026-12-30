@@ -1,12 +1,13 @@
 import { existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { decideWithAI, UnusableAnswer, type Answer, type AskModel } from '../clerk/agent';
+import { decideWithAI, UnusableAnswer, type Answer, type AskModel, type DecideOptions } from '../clerk/agent';
 import { pickCases, type TestCase } from '../clerk/cases';
+import { possibleCauses, writeCheck } from '../clerk/check-causes';
 import { connectGemini, DailyLimitReached } from '../clerk/gemini';
 import { buildHistory } from '../clerk/history';
 import { decideByLookUp } from '../clerk/look-up';
 import { connectOllama } from '../clerk/ollama';
-import { writePrompt, type PromptOptions } from '../clerk/prompt';
+import { writePrompt } from '../clerk/prompt';
 import { decideByRules } from '../clerk/rules';
 import { saveAnswers } from '../clerk/saved-answers';
 import type { Score } from '../clerk/score';
@@ -37,13 +38,14 @@ async function main(): Promise<void> {
       thinking: { type: 'string' },
       guide: { type: 'boolean', default: false },
       timings: { type: 'boolean', default: false },
+      check: { type: 'boolean', default: false },
       mistakes: { type: 'boolean', default: false },
       preview: { type: 'boolean', default: false },
     },
   });
   const cases = pickCases(wholeNumber(values.cases, 'cases', 1), wholeNumber(values.seed, 'seed', 0));
   const requestsPerMinute = wholeNumber(values['per-minute'], 'per-minute', 1);
-  const { model, thinking, guide, timings } = values;
+  const { model, thinking, guide, timings, check } = values;
   if (!/^[\w./:-]+$/.test(model)) throw new Error(`"${model}" is not a model name`);
 
   const levels = [...new Set(values.agents.split(','))].map(Number) as AgentLevel[];
@@ -54,7 +56,12 @@ async function main(): Promise<void> {
   if (values.preview) {
     const { records, complaint } = cases[0]!;
     for (const level of levels) {
-      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(buildCase(records, complaint, level, past), { guide, timings })}\n`);
+      const view = buildCase(records, complaint, level, past);
+      const cause = check ? possibleCauses(view)[0] : undefined;
+      if (cause && view.logs && view.tickets) {
+        console.log(`===== One of the checks agent ${level} does first =====\n\n${writeCheck({ complaint, logs: view.logs }, view.tickets.tonight, cause)}\n`);
+      }
+      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(view, { guide, timings })}\n`);
     }
     return;
   }
@@ -69,7 +76,7 @@ async function main(): Promise<void> {
   let done = 0;
   try {
     for (const testCase of cases) {
-      const { guesses, reason } = await decideAll(testCase, levels, past, ask, { guide, timings });
+      const { guesses, reason } = await decideAll(testCase, levels, past, ask, { guide, timings, check });
       const scores = results.get(testCase.cause) ?? columns.map(() => ({ cause: testCase.cause, complaints: 0, correct: 0 }));
       results.set(testCase.cause, scores);
       scores.forEach((score, i) => {
@@ -89,7 +96,7 @@ async function main(): Promise<void> {
     console.log(`${error.message} The answers so far are saved, so run the same command tomorrow to finish.\n`);
   }
   if (done === 0) return;
-  console.log(`Tickets sent to the right role by ${name}${guide ? ', with the guide to normal running' : ''}${timings ? ', with timings worked out' : ''}, on ${done} complaints.\n`);
+  console.log(`Tickets sent to the right role by ${name}${guide ? ', with the guide to normal running' : ''}${timings ? ', with timings worked out' : ''}${check ? ', checking each cause' : ''}, on ${done} complaints.\n`);
   printResults(columns, results);
   if (values.mistakes) printMistakes(mistakes, levels.at(-1) as AgentLevel);
 }
@@ -124,7 +131,7 @@ function shorten(text: string): string {
 }
 
 async function decideAll(
-  { records, complaint }: TestCase, levels: AgentLevel[], past: PastTicket[], ask: AskModel, options: PromptOptions,
+  { records, complaint }: TestCase, levels: AgentLevel[], past: PastTicket[], ask: AskModel, options: DecideOptions,
 ): Promise<{ guesses: Guess[]; reason: string }> {
   const guesses: Guess[] = [];
   let reason = '';

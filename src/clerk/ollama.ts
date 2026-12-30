@@ -31,7 +31,7 @@ export function connectOllama({ model, url, thinking, fetch: send = fetch }: Oll
           body: JSON.stringify({
             model,
             // Not every local model is held to the schema, so ask for it in words too.
-            messages: [{ role: 'user', content: `${prompt}\n\nReply only with JSON in this form: {"reason": "...", "role": "..."}` }],
+            messages: [{ role: 'user', content: `${prompt}\n\nReply only with JSON in this form: ${exampleOf(schema)}` }],
             format: schema,
             ...(think !== undefined && { think }),
             // Streaming keeps the connection alive while a slow model thinks.
@@ -70,6 +70,11 @@ async function readChunks(response: Response, model: string): Promise<OllamaChun
   } catch {
     return [{ error: body.slice(0, 200) }];
   }
+}
+
+function exampleOf(schema: object): string {
+  const { properties = {} } = schema as { properties?: object };
+  return `{${Object.keys(properties).map((name) => `"${name}": "..."`).join(', ')}}`;
 }
 
 const tooSlow = (model: string): Error => new Error(`${model} took more than ${TIMEOUT_MS / 60_000} minutes on one question. Try a smaller model or --thinking off.`);

@@ -1,4 +1,5 @@
 import { ROLES, type RoleName } from '../sim/types';
+import { checkCauses } from './check-causes';
 import { writePrompt, type PromptOptions } from './prompt';
 import type { CaseView } from './views';
 
@@ -17,8 +18,14 @@ const ANSWER_SCHEMA = {
   propertyOrdering: ['reason', 'role'],
 };
 
-export async function decideWithAI(view: CaseView, ask: AskModel, options?: PromptOptions): Promise<Answer> {
-  return readAnswer(await ask(writePrompt(view, options), ANSWER_SCHEMA));
+export interface DecideOptions extends Omit<PromptOptions, 'checks'> {
+  /** Agent 3 checks each possible cause on its own before it decides. */
+  check?: boolean;
+}
+
+export async function decideWithAI(view: CaseView, ask: AskModel, { check = false, ...options }: DecideOptions = {}): Promise<Answer> {
+  const checks = check && view.tickets ? await checkCauses(view, ask) : undefined;
+  return readAnswer(await ask(writePrompt(view, { ...options, checks }), ANSWER_SCHEMA));
 }
 
 /** Models can break the rules, so never trust the shape of an answer. */

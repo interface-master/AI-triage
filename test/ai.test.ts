@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decideWithAI, UnusableAnswer } from '../src/clerk/agent';
+import { possibleCauses } from '../src/clerk/check-causes';
 import { pickCases } from '../src/clerk/cases';
 import { connectGemini, DailyLimitReached } from '../src/clerk/gemini';
 import { buildHistory } from '../src/clerk/history';
@@ -142,6 +143,39 @@ describe('agent 3', () => {
   });
 });
 
+describe('checking each cause first', () => {
+  const past = buildHistory(60);
+  const busy = pickCases(3, 50).at(-1)!;
+  const case3 = buildCase(busy.records, busy.complaint, 3, past);
+  const causes = possibleCauses(case3);
+  const answer = '{"reason":"x","role":"waiter"}';
+
+  test('asks about every cause once, then decides with the notes', async () => {
+    const asked: string[] = [];
+    const ask = async (prompt: string, schema: object) => {
+      asked.push(prompt);
+      return 'evidence' in (schema as { properties: object }).properties ? '{"evidence":"All used tub-B.","fits":"yes"}' : answer;
+    };
+    await decideWithAI(case3, ask, { check: true });
+    expect(new Set(causes.map((c) => c.resolution)).size).toBe(causes.length);
+    expect(causes.reduce((total, c) => total + c.tickets, 0)).toBe(8);
+    expect(asked).toHaveLength(causes.length + 1);
+    causes.forEach((cause, i) => expect(asked[i]).toContain(cause.sign));
+    expect(asked.at(-1)!.match(/Does it fit\? yes\. All used tub-B\./g)).toHaveLength(causes.length);
+  });
+
+  test('carries on when a check is unreadable', async () => {
+    const ask = async (_prompt: string, schema: object) => ('role' in (schema as { properties: object }).properties ? answer : 'dunno');
+    await expect(decideWithAI(case3, ask, { check: true })).resolves.toMatchObject({ role: 'waiter' });
+  });
+
+  test('changes nothing for agents without tickets', async () => {
+    const ask = jest.fn(async () => answer);
+    await decideWithAI(view(2), ask, { check: true });
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('reading the answer', () => {
   test('accepts a known role with a reason', async () => {
     await expect(decideWithAI(view(1), async () => '{"reason":"It was slow.","role":"waiter"}')).resolves.toEqual({ reason: 'It was slow.', role: 'waiter' });
@@ -230,6 +264,12 @@ describe('the local model connection', () => {
     const { ask, sent } = connect(thinking, reply('{}'));
     await ask('hello', {});
     expect(sent(0).think).toBe(expected);
+  });
+
+  test('asks for the fields in the schema by name', async () => {
+    const { ask, sent } = connect(undefined, reply('{}'));
+    await ask('hello', { properties: { reason: {}, role: {} } });
+    expect(sent(0).messages[0].content).toBe('hello\n\nReply only with JSON in this form: {"reason": "...", "role": "..."}');
   });
 
   test('asks again with a new seed when the model thinks but does not answer', async () => {

@@ -11,6 +11,8 @@ export interface PromptOptions {
   guide?: boolean;
   /** Also work out how long each step took. Only agents that see the logs get this. */
   timings?: boolean;
+  /** Notes from checking each possible cause one at a time. */
+  checks?: string;
 }
 
 /** Older complaints tonight are less likely to share a cause. */
@@ -18,7 +20,7 @@ const RECENT_MINUTES = 90;
 const MOST_RECENT = 8;
 
 /** Writes out everything an agent may see. All agents get the same instructions, so only the context differs. */
-export function writePrompt(view: CaseView, { guide = false, timings = false }: PromptOptions = {}): string {
+export function writePrompt(view: CaseView, { guide = false, timings = false, checks }: PromptOptions = {}): string {
   const { complaint, item, logs, tickets } = view;
   return [
     'You handle complaints at a restaurant. Decide which one role should get the ticket: the role that caused the problem and can fix it.',
@@ -28,11 +30,12 @@ export function writePrompt(view: CaseView, { guide = false, timings = false }: 
     ...(logs ? [describeLogs(logs)] : []),
     ...(logs && timings ? [describeTimings(logs)] : []),
     ...(logs && tickets ? [describeTonight(tickets.tonight, complaint.at), describePast(findSimilar({ complaint, logs }, tickets.past))] : []),
+    ...(checks ? [checks] : []),
     'Give your reason in one or two sentences, then the role.',
   ].join('\n\n');
 }
 
-function describeTonight(tonight: Incident[], now: Minutes): string {
+export function describeTonight(tonight: Incident[], now: Minutes): string {
   const recent = tonight.filter((other) => now - other.complaint.at <= RECENT_MINUTES).slice(-MOST_RECENT);
   return `# Other complaints tonight
 Not solved yet. They may or may not have the same cause.
