@@ -11,8 +11,8 @@ A kitchen behaves like a set of connected services. One order passes through man
 - [x] A history of solved tickets, many of them misfiled at first
 - [x] Records in PostgreSQL, with an answer key the clerk cannot read
 - [x] Hand-written stand-ins for three agents, and a score for each
-- [x] AI versions of agents 1 and 2, built but not scored yet
-- [ ] An AI version of agent 3
+- [x] AI versions of agents 1 and 2, scored with Gemini and a local model
+- [x] An AI version of agent 3, built but not scored yet
 - [ ] Tickets filed in Jira
 - [ ] A live React screen
 - [ ] Cloud setup with Terraform
@@ -100,7 +100,7 @@ npm run score -- --evenings 60 --wait 30
 
 ## The AI agents
 
-Agents 1 and 2 also have AI versions. Both get the same instructions and the same list of [what each role does](src/clerk/role-guide.ts). Only the context differs. To read exactly what they are asked, with no key needed:
+All three agents also have AI versions. They get the same instructions and the same list of [what each role does](src/clerk/role-guide.ts). Only the context differs. To read exactly what they are asked, with no key needed:
 
 ```sh
 npm run score:ai -- --preview
@@ -116,6 +116,8 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 
 | Option | What it does |
 | --- | --- |
+| `--agents` | Which agents to run, such as `3` or `1,2,3`. The default is `1,2` |
+| `--history` | How many past evenings agent 3 can look back on. The default is 200 |
 | `--seed` | The first evening to use. Change it to test on fresh complaints |
 | `--cases` | Complaints for each failure. The default is 10 |
 | `--model` | A Gemini model, or one on your own computer. The default is `gemini-3.5-flash-lite` |
@@ -124,6 +126,12 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--timings` | Also give agent 2 the minutes each step took, worked out in code |
 | `--mistakes` | Also show who AI agent 2 blamed by mistake, and why |
 | `--per-minute` | Gemini requests a minute. The default is 10. Local models have no limit |
+
+### How agent 3 uses past tickets
+
+A model can't read thousands of tickets, so code finds the 8 [most like the new complaint](src/clerk/look-up.ts) by comparing their logs. It never looks at how they were solved. The model reads those 8, including who turned each one down and what gave the real cause away, then checks that against tonight's other complaints.
+
+The `Look-up 3` column copies the most common answer among those 8 tickets, with no AI. If agent 3 doesn't beat it, the search is doing the work and the model isn't.
 
 ### Use a model on your own computer
 

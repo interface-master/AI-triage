@@ -3,12 +3,14 @@ import { parseArgs } from 'node:util';
 import { decideWithAI, UnusableAnswer, type Answer, type AskModel } from '../clerk/agent';
 import { pickCases, type TestCase } from '../clerk/cases';
 import { connectGemini, DailyLimitReached } from '../clerk/gemini';
+import { buildHistory } from '../clerk/history';
+import { decideByLookUp } from '../clerk/look-up';
 import { connectOllama } from '../clerk/ollama';
 import { writePrompt, type PromptOptions } from '../clerk/prompt';
 import { decideByRules } from '../clerk/rules';
 import { saveAnswers } from '../clerk/saved-answers';
 import type { Score } from '../clerk/score';
-import { buildCase } from '../clerk/views';
+import { buildCase, type AgentLevel, type PastTicket } from '../clerk/views';
 import { CAUSES, type CauseId } from '../sim/causes';
 import type { RoleName } from '../sim/types';
 import { fail, wholeNumber } from './options';
@@ -18,17 +20,18 @@ const GEMINI_THINKING = ['minimal', 'low', 'medium', 'high'];
 const LOCAL_THINKING = ['off', 'on', 'low', 'medium', 'high', 'xhigh'];
 const LONGEST_REASON = 400;
 const NO_ANSWER = 'nobody';
-const COLUMNS = ['Rules 1', 'AI agent 1', 'Rules 2', 'AI agent 2'];
 
 type Guess = RoleName | typeof NO_ANSWER;
 interface Mistake { cause: CauseId; guess: Guess; reason: string }
 
-/** Scores the AI versions of agents 1 and 2 beside the hand-written rules, on the same complaints. */
+/** Scores the AI agents beside the hand-written rules, on the same complaints. */
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       cases: { type: 'string', default: '10' },
       seed: { type: 'string', default: '0' },
+      agents: { type: 'string', default: '1,2' },
+      history: { type: 'string', default: '200' },
       model: { type: 'string', default: 'gemini-3.5-flash-lite' },
       'per-minute': { type: 'string', default: '10' },
       thinking: { type: 'string' },
@@ -43,10 +46,15 @@ async function main(): Promise<void> {
   const { model, thinking, guide, timings } = values;
   if (!/^[\w./:-]+$/.test(model)) throw new Error(`"${model}" is not a model name`);
 
+  const levels = [...new Set(values.agents.split(','))].map(Number) as AgentLevel[];
+  if (levels.length === 0 || levels.some((level) => ![1, 2, 3].includes(level))) throw new Error('--agents must be a list such as 1,2 or 3');
+  const past = levels.includes(3) ? buildHistory(wholeNumber(values.history, 'history', 1)) : [];
+  const columns = levels.flatMap((level) => [`Rules ${level}`, ...(level === 3 ? ['Look-up 3'] : []), `AI agent ${level}`]);
+
   if (values.preview) {
     const { records, complaint } = cases[0]!;
-    for (const level of [1, 2] as const) {
-      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(buildCase(records, complaint, level), { guide, timings })}\n`);
+    for (const level of levels) {
+      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(buildCase(records, complaint, level, past), { guide, timings })}\n`);
     }
     return;
   }
@@ -61,8 +69,8 @@ async function main(): Promise<void> {
   let done = 0;
   try {
     for (const testCase of cases) {
-      const { guesses, reason } = await decideAll(testCase, ask, { guide, timings });
-      const scores = results.get(testCase.cause) ?? COLUMNS.map(() => ({ cause: testCase.cause, complaints: 0, correct: 0 }));
+      const { guesses, reason } = await decideAll(testCase, levels, past, ask, { guide, timings });
+      const scores = results.get(testCase.cause) ?? columns.map(() => ({ cause: testCase.cause, complaints: 0, correct: 0 }));
       results.set(testCase.cause, scores);
       scores.forEach((score, i) => {
         score.complaints += 1;
@@ -82,8 +90,8 @@ async function main(): Promise<void> {
   }
   if (done === 0) return;
   console.log(`Tickets sent to the right role by ${name}${guide ? ', with the guide to normal running' : ''}${timings ? ', with timings worked out' : ''}, on ${done} complaints.\n`);
-  printResults(COLUMNS, results);
-  if (values.mistakes) printMistakes(mistakes);
+  printResults(columns, results);
+  if (values.mistakes) printMistakes(mistakes, levels.at(-1) as AgentLevel);
 }
 
 /** Gemini models run at Google. Any other name is a model running on this computer with Ollama. */
@@ -99,9 +107,9 @@ function connect(model: string, thinking: string | undefined, requestsPerMinute:
   return connectGemini({ apiKey, model, requestsPerMinute, thinking });
 }
 
-/** Shows who AI agent 2 blamed instead, with one of its reasons for each. */
-function printMistakes(mistakes: Mistake[]): void {
-  console.log('\nWho AI agent 2 blamed by mistake');
+/** Shows who the last AI agent blamed instead, with one of its reasons for each. */
+function printMistakes(mistakes: Mistake[], level: AgentLevel): void {
+  console.log(`\nWho AI agent ${level} blamed by mistake`);
   for (const [cause, missed] of Map.groupBy(mistakes, (mistake) => mistake.cause)) {
     console.log(`\n${cause}, which belongs to ${CAUSES[cause].role}`);
     for (const [guess, same] of Map.groupBy(missed, (mistake) => mistake.guess)) {
@@ -115,13 +123,17 @@ function shorten(text: string): string {
   return text.length > LONGEST_REASON ? `${text.slice(0, LONGEST_REASON)}...` : text;
 }
 
-async function decideAll({ records, complaint }: TestCase, ask: AskModel, options: PromptOptions): Promise<{ guesses: Guess[]; reason: string }> {
+async function decideAll(
+  { records, complaint }: TestCase, levels: AgentLevel[], past: PastTicket[], ask: AskModel, options: PromptOptions,
+): Promise<{ guesses: Guess[]; reason: string }> {
   const guesses: Guess[] = [];
   let reason = '';
-  for (const level of [1, 2] as const) {
-    const view = buildCase(records, complaint, level);
+  for (const level of levels) {
+    const view = buildCase(records, complaint, level, past);
     const answer = await answerOrNobody(decideWithAI(view, ask, options));
-    guesses.push(decideByRules(view), answer.role);
+    guesses.push(decideByRules(view));
+    if (view.logs && view.tickets) guesses.push(decideByLookUp({ complaint, logs: view.logs }, past));
+    guesses.push(answer.role);
     reason = answer.reason;
   }
   return { guesses, reason };

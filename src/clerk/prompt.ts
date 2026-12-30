@@ -1,9 +1,10 @@
 import { clock } from '../records/store';
 import { ROLES, type Minutes } from '../sim/types';
+import { findSimilar } from './look-up';
 import { NORMAL_GUIDE } from './normal-guide';
 import { ROLE_GUIDE } from './role-guide';
-import { describeTimings } from './timings';
-import type { CaseView, Logs } from './views';
+import { describeBriefly, describeTimings } from './timings';
+import type { CaseView, Incident, Logs, PastTicket } from './views';
 
 export interface PromptOptions {
   /** Also describe what a good evening looks like. */
@@ -12,10 +13,13 @@ export interface PromptOptions {
   timings?: boolean;
 }
 
+/** Older complaints tonight are less likely to share a cause. */
+const RECENT_MINUTES = 90;
+const MOST_RECENT = 8;
+
 /** Writes out everything an agent may see. All agents get the same instructions, so only the context differs. */
 export function writePrompt(view: CaseView, { guide = false, timings = false }: PromptOptions = {}): string {
-  if (view.tickets) throw new Error('The AI version of agent 3 is not built yet');
-  const { complaint, item, logs } = view;
+  const { complaint, item, logs, tickets } = view;
   return [
     'You handle complaints at a restaurant. Decide which one role should get the ticket: the role that caused the problem and can fix it.',
     `# Roles\n${ROLES.map((role) => `- ${role}: ${ROLE_GUIDE[role]}`).join('\n')}`,
@@ -23,8 +27,29 @@ export function writePrompt(view: CaseView, { guide = false, timings = false }: 
     `# Complaint\n${time(complaint.at)}, table ${complaint.table}, seat ${complaint.seat}: "${complaint.text}"\nThe ${item.name} was made by: ${item.madeBy}`,
     ...(logs ? [describeLogs(logs)] : []),
     ...(logs && timings ? [describeTimings(logs)] : []),
+    ...(logs && tickets ? [describeTonight(tickets.tonight, complaint.at), describePast(findSimilar({ complaint, logs }, tickets.past))] : []),
     'Give your reason in one or two sentences, then the role.',
   ].join('\n\n');
+}
+
+function describeTonight(tonight: Incident[], now: Minutes): string {
+  const recent = tonight.filter((other) => now - other.complaint.at <= RECENT_MINUTES).slice(-MOST_RECENT);
+  return `# Other complaints tonight
+Not solved yet. They may or may not have the same cause.
+
+${list(recent.map((other) => `- ${time(other.complaint.at)} ${describeBriefly(other)}`))}`;
+}
+
+function describePast(past: PastTicket[]): string {
+  const tickets = past.map((ticket, i) => `Past ticket ${i + 1}
+- Complaint: ${describeBriefly(ticket)}
+- First filed to: ${ticket.firstFiledTo}. ${ticket.rejection ? `Their reply: "${ticket.rejection}"` : 'They accepted it.'}
+- Solved by: ${ticket.solvedBy}. ${ticket.resolution}
+- What gave it away: ${ticket.sign}`);
+  return `# Similar tickets from past evenings
+These looked the most like this complaint, but they can have different causes. A past answer applies only if what gave it away is also true tonight. A few were closed with the wrong answer.
+
+${tickets.join('\n\n') || 'None'}`;
 }
 
 function describeLogs({ item, orders, tickets, events, readings }: Logs): string {

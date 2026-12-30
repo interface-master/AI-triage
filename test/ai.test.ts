@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { decideWithAI, UnusableAnswer } from '../src/clerk/agent';
 import { pickCases } from '../src/clerk/cases';
 import { connectGemini, DailyLimitReached } from '../src/clerk/gemini';
+import { buildHistory } from '../src/clerk/history';
+import { decideByLookUp, findSimilar } from '../src/clerk/look-up';
 import { NORMAL_GUIDE } from '../src/clerk/normal-guide';
 import { connectOllama } from '../src/clerk/ollama';
 import { writePrompt } from '../src/clerk/prompt';
@@ -104,6 +106,39 @@ describe('the timings', () => {
     expect(writePrompt(view(1), { timings: true })).toBe(writePrompt(view(1)));
     expect(writePrompt(view(2))).not.toContain('# Time taken');
     expect(writePrompt(view(2), { timings: true })).toContain('# Time taken');
+  });
+});
+
+describe('agent 3', () => {
+  const past = buildHistory(60);
+  const incidentOf = ({ records, complaint }: (typeof cases)[number]) => ({ complaint, logs: buildCase(records, complaint, 2).logs! });
+  const promptOf = ({ records, complaint }: (typeof cases)[number]) => writePrompt(buildCase(records, complaint, 3, past));
+
+  test('is shown similar tickets with the wrong turns and what gave them away', () => {
+    const prompts = cases.map(promptOf);
+    for (const prompt of prompts) expect(prompt.match(/What gave it away:/g)).toHaveLength(8);
+    expect(prompts.some((prompt) => prompt.includes('Their reply: "Not ours.'))).toBe(true);
+  });
+
+  test('is shown other complaints from tonight, but never their causes', () => {
+    const busy = pickCases(3, 50).map((c) => promptOf(c).split('# Other complaints tonight')[1]!.split('# Similar tickets')[0]!);
+    expect(busy.some((text) => text.includes('Finishing times:'))).toBe(true);
+    for (const text of busy) expect(text).not.toMatch(/Solved by|gave it away/);
+  });
+
+  test('gets tickets chosen without looking at the answer', () => {
+    const hidden = past.map((ticket) => ({ ...ticket, solvedBy: 'host' as const, resolution: '', sign: '', rejection: null }));
+    for (const testCase of cases.slice(0, 13)) {
+      const ids = (list: typeof past) => findSimilar(incidentOf(testCase), list).map((ticket) => ticket.complaint);
+      expect(ids(hidden)).toEqual(ids(past));
+    }
+  });
+
+  test('usually finds at least one ticket with the right answer, but copying the most common one is not enough', () => {
+    const found = cases.filter((c) => findSimilar(incidentOf(c), past).some((ticket) => ticket.solvedBy === CAUSES[c.cause].role));
+    expect(found.length / cases.length).toBeGreaterThan(0.85);
+    const copied = cases.filter((c) => decideByLookUp(incidentOf(c), past) === CAUSES[c.cause].role);
+    expect(copied.length).toBeLessThan(found.length);
   });
 });
 
