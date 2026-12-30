@@ -16,6 +16,7 @@ import { printResults } from './results';
 
 const GEMINI_THINKING = ['minimal', 'low', 'medium', 'high'];
 const LOCAL_THINKING = ['off', 'on', 'low', 'medium', 'high', 'xhigh'];
+const LONGEST_REASON = 400;
 const NO_ANSWER = 'nobody';
 const COLUMNS = ['Rules 1', 'AI agent 1', 'Rules 2', 'AI agent 2'];
 
@@ -32,19 +33,20 @@ async function main(): Promise<void> {
       'per-minute': { type: 'string', default: '10' },
       thinking: { type: 'string' },
       guide: { type: 'boolean', default: false },
+      timings: { type: 'boolean', default: false },
       mistakes: { type: 'boolean', default: false },
       preview: { type: 'boolean', default: false },
     },
   });
   const cases = pickCases(wholeNumber(values.cases, 'cases', 1), wholeNumber(values.seed, 'seed', 0));
   const requestsPerMinute = wholeNumber(values['per-minute'], 'per-minute', 1);
-  const { model, thinking, guide } = values;
+  const { model, thinking, guide, timings } = values;
   if (!/^[\w./:-]+$/.test(model)) throw new Error(`"${model}" is not a model name`);
 
   if (values.preview) {
     const { records, complaint } = cases[0]!;
     for (const level of [1, 2] as const) {
-      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(buildCase(records, complaint, level), { guide })}\n`);
+      console.log(`===== What agent ${level} is asked =====\n\n${writePrompt(buildCase(records, complaint, level), { guide, timings })}\n`);
     }
     return;
   }
@@ -59,7 +61,7 @@ async function main(): Promise<void> {
   let done = 0;
   try {
     for (const testCase of cases) {
-      const { guesses, reason } = await decideAll(testCase, ask, { guide });
+      const { guesses, reason } = await decideAll(testCase, ask, { guide, timings });
       const scores = results.get(testCase.cause) ?? COLUMNS.map(() => ({ cause: testCase.cause, complaints: 0, correct: 0 }));
       results.set(testCase.cause, scores);
       scores.forEach((score, i) => {
@@ -79,7 +81,7 @@ async function main(): Promise<void> {
     console.log(`${error.message} The answers so far are saved, so run the same command tomorrow to finish.\n`);
   }
   if (done === 0) return;
-  console.log(`Tickets sent to the right role by ${name}${guide ? ', with the guide to normal running' : ''}, on ${done} complaints.\n`);
+  console.log(`Tickets sent to the right role by ${name}${guide ? ', with the guide to normal running' : ''}${timings ? ', with timings worked out' : ''}, on ${done} complaints.\n`);
   printResults(COLUMNS, results);
   if (values.mistakes) printMistakes(mistakes);
 }
@@ -103,9 +105,14 @@ function printMistakes(mistakes: Mistake[]): void {
   for (const [cause, missed] of Map.groupBy(mistakes, (mistake) => mistake.cause)) {
     console.log(`\n${cause}, which belongs to ${CAUSES[cause].role}`);
     for (const [guess, same] of Map.groupBy(missed, (mistake) => mistake.guess)) {
-      console.log(`  ${same.length} to ${guess}. For example: ${same[0]?.reason}`);
+      console.log(`  ${same.length} to ${guess}. For example: ${shorten(same[0]?.reason ?? '')}`);
     }
   }
+}
+
+/** Models sometimes ramble for pages. */
+function shorten(text: string): string {
+  return text.length > LONGEST_REASON ? `${text.slice(0, LONGEST_REASON)}...` : text;
 }
 
 async function decideAll({ records, complaint }: TestCase, ask: AskModel, options: PromptOptions): Promise<{ guesses: Guess[]; reason: string }> {

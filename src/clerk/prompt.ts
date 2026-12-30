@@ -2,15 +2,18 @@ import { clock } from '../records/store';
 import { ROLES, type Minutes } from '../sim/types';
 import { NORMAL_GUIDE } from './normal-guide';
 import { ROLE_GUIDE } from './role-guide';
+import { describeTimings } from './timings';
 import type { CaseView, Logs } from './views';
 
 export interface PromptOptions {
   /** Also describe what a good evening looks like. */
   guide?: boolean;
+  /** Also work out how long each step took. Only agents that see the logs get this. */
+  timings?: boolean;
 }
 
 /** Writes out everything an agent may see. All agents get the same instructions, so only the context differs. */
-export function writePrompt(view: CaseView, { guide = false }: PromptOptions = {}): string {
+export function writePrompt(view: CaseView, { guide = false, timings = false }: PromptOptions = {}): string {
   if (view.tickets) throw new Error('The AI version of agent 3 is not built yet');
   const { complaint, item, logs } = view;
   return [
@@ -19,6 +22,7 @@ export function writePrompt(view: CaseView, { guide = false }: PromptOptions = {
     ...(guide ? [NORMAL_GUIDE] : []),
     `# Complaint\n${time(complaint.at)}, table ${complaint.table}, seat ${complaint.seat}: "${complaint.text}"\nThe ${item.name} was made by: ${item.madeBy}`,
     ...(logs ? [describeLogs(logs)] : []),
+    ...(logs && timings ? [describeTimings(logs)] : []),
     'Give your reason in one or two sentences, then the role.',
   ].join('\n\n');
 }

@@ -8,6 +8,7 @@ import { NORMAL_GUIDE } from '../src/clerk/normal-guide';
 import { connectOllama } from '../src/clerk/ollama';
 import { writePrompt } from '../src/clerk/prompt';
 import { saveAnswers } from '../src/clerk/saved-answers';
+import { describeTimings } from '../src/clerk/timings';
 import { buildCase } from '../src/clerk/views';
 import { CAUSE_IDS, CAUSES, culpritOf } from '../src/sim/causes';
 import { runEvening } from '../src/sim/restaurant';
@@ -76,6 +77,33 @@ describe('the guide to normal running', () => {
     expect(longest(waits.called)).toBeLessThanOrEqual(1);
     expect(longest(waits.pickedUp)).toBeLessThanOrEqual(2);
     expect(longest(waits.delivered)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('the timings', () => {
+  const late = cases.find((c) => c.cause === 'saute-runs-late')!;
+  const logs = buildCase(late.records, late.complaint, 2).logs!;
+
+  test('measure each step', () => {
+    const soup = logs.tickets.find((t) => t.station === 'saute')!;
+    const text = describeTimings({
+      ...logs,
+      events: [
+        { role: 'saute', event: 'finished', at: soup.dueAt + 14, componentId: soup.componentId, table: 1, orderId: 1, course: 'starter' },
+        { role: 'expediter', event: 'called', at: soup.dueAt + 15, componentId: null, table: 1, orderId: 1, course: 'starter' },
+        { role: 'waiter', event: 'delivered', at: soup.dueAt + 20, componentId: null, table: 1, orderId: 1, course: 'starter' },
+      ],
+    });
+    expect(text).toContain('(saute): finished 14 minutes after it was due');
+    expect(text).toContain('to the call: 1 minute\n');
+    expect(text).toContain('to the pickup: not on record');
+    expect(text).toContain('finish time not on record');
+  });
+
+  test('are given only to agent 2, and are left out unless asked for', () => {
+    expect(writePrompt(view(1), { timings: true })).toBe(writePrompt(view(1)));
+    expect(writePrompt(view(2))).not.toContain('# Time taken');
+    expect(writePrompt(view(2), { timings: true })).toContain('# Time taken');
   });
 });
 
