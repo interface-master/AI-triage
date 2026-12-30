@@ -5,7 +5,7 @@ import type { World } from './world';
 type Problem = 'cold' | 'salty' | 'strange';
 
 /** Off flavours are easy to taste in these, and hidden by stronger ones in the rest. */
-const DELICATE = new Set(['house red', 'gin sour', 'lemonade', 'soup', 'salad', 'ice cream', 'tart']);
+export const DELICATE = new Set(['house red', 'gin sour', 'lemonade', 'soup', 'salad', 'ice cream', 'tart']);
 
 const WORDS: Record<Problem, ((item: string) => string)[]> = {
   cold: [

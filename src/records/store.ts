@@ -2,10 +2,12 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { CAUSES } from '../sim/causes';
+import { clock } from './clock';
 import type { AnswerKey, Records } from './types';
 
 const SCHEMA = path.join(__dirname, '../../db/schema.sql');
-const OPENING_TIME = Date.UTC(2027, 0, 8, 17, 0);
+
+export { clock };
 
 export async function createTables(pool: Pool): Promise<void> {
   await pool.query(await readFile(SCHEMA, 'utf8'));
@@ -68,9 +70,4 @@ async function insert(client: PoolClient, eveningId: number, table: Table, rows:
     `INSERT INTO ${table} SELECT * FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)`,
     [JSON.stringify(withEvening)],
   );
-}
-
-/** Minutes since opening, as a time on the restaurant's wall clock. */
-export function clock(minutes: number): string {
-  return new Date(OPENING_TIME + minutes * 60_000).toISOString().replace('Z', '');
 }

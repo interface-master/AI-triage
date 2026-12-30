@@ -1,4 +1,4 @@
-import { clock } from '../records/store';
+import { clock } from '../records/clock';
 import { ROLES, type Minutes } from '../sim/types';
 import { findSimilar } from './look-up';
 import { NORMAL_GUIDE } from './normal-guide';

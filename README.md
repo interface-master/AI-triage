@@ -14,7 +14,7 @@ A kitchen behaves like a set of connected services. One order passes through man
 - [x] AI versions of agents 1 and 2, scored with Gemini and a local model
 - [x] An AI version of agent 3, built but not scored yet
 - [ ] Tickets filed in Jira
-- [ ] A live React screen
+- [x] A live React screen
 - [ ] Cloud setup with Terraform
 - [ ] Three AI models compared on the same cases
 
@@ -46,6 +46,24 @@ To choose how many evenings to add:
 ```sh
 docker compose run --rm restaurant npm run simulate -- --evenings 100 --seed 1000
 ```
+
+## Watch it live
+
+```sh
+npm install
+npm run ui
+```
+
+This opens a map of the restaurant. Orders move along the lines between the roles. Break something from the list, or click a component to see what can break there. Orders turn red when something goes wrong with them, then some become complaints. The clerk files each one five minutes later, once for each agent, and the map shows where each copy went.
+
+Click a ticket to see what happened to the order, what each agent knew, and why it chose who it did. Click any moving order to follow that one instead.
+
+- **It needs no database and no AI.** The simulation and the hand-written rules run in the browser.
+- **To ask a real model,** start Ollama, open a ticket and press "Ask all three". It uses the same prompts as `score:ai`, with `--guide --timings --thinking off`. If Ollama runs on another machine, set `OLLAMA_URL`.
+- **You see the answer. The agents don't.** They get the same incomplete records as in the scoring.
+- **Breaking something never rewrites the past.** Everything before that minute stays the same. The one exception is the supplier: deliveries arrive before opening, so the evening starts again.
+
+`npm run ui:build` writes a page to `dist/` that works on any web host, without the model button.
 
 ## What can go wrong
 
@@ -163,6 +181,7 @@ Google may use what you send on the free tier to improve its products. Everythin
 | `src/roles` | The scripts for each role |
 | `src/sim` | The clock, message queue, menu, customers and causes |
 | `src/clerk` | What each agent can see, the prompts, the hand-written rules and the scoring |
+| `ui` | The React screen |
 | `src/records` | Saving to PostgreSQL, and making the records messy |
 | `db/schema.sql` | Tables and permissions |
 

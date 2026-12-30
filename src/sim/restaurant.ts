@@ -16,14 +16,16 @@ export interface EveningOptions {
   seed: number;
   /** What to break. Leave out for a calm evening. */
   cause?: CauseId;
+  /** Break exactly these things at these times, instead of one cause at a time picked from the seed. */
+  failures?: Failure[];
   /** Minutes until the host stops seating. */
   closesAt?: number;
 }
 
 /** Runs one evening from opening to the last cleared table. */
-export function runEvening({ seed, cause, closesAt = 180 }: EveningOptions): Evening {
+export function runEvening({ seed, cause, failures: planned, closesAt = 180 }: EveningOptions): Evening {
   const random = new Random(seed);
-  const failures: Failure[] = cause ? [planFailure(cause, random, closesAt)] : [];
+  const failures: Failure[] = planned ?? (cause ? [planFailure(cause, random, closesAt)] : []);
 
   const staff: Record<RoleName, Role> = {
     host: createHost(),
