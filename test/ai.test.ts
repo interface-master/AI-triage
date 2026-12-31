@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { decideWithAI, UnusableAnswer } from '../src/clerk/agent';
 import { possibleCauses } from '../src/clerk/check-causes';
 import { pickCases } from '../src/clerk/cases';
+import { connectClaude } from '../src/clerk/claude';
 import { connectGemini, DailyLimitReached } from '../src/clerk/gemini';
 import { buildHistory } from '../src/clerk/history';
 import { decideByLookUp, findSimilar } from '../src/clerk/look-up';
@@ -273,6 +274,30 @@ describe('the Gemini connection', () => {
     const { ask, send } = connect(Response.json({ error: { message: 'API key not valid' } }, { status: 400 }));
     await expect(ask('hello', {})).rejects.toThrow('API key not valid');
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the Claude connection', () => {
+  const schema = { type: 'object', properties: {}, propertyOrdering: ['role'] };
+  const reply = (stop_reason: string, text: string) => ({ stop_reason, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }] });
+  const connect = (...replies: object[]) => {
+    const create = jest.fn();
+    replies.forEach((value) => create.mockResolvedValueOnce(value));
+    return { create, ask: connectClaude({ model: 'claude-m', thinking: 'high', client: { messages: { create } } as never }) };
+  };
+
+  it('returns the answer without the thinking, and sends a schema Claude accepts', async () => {
+    const { create, ask } = connect(reply('end_turn', '{}'));
+    expect(await ask('hello', schema)).toBe('{}');
+    expect(create.mock.calls[0][0].output_config).toEqual({
+      effort: 'high', format: { type: 'json_schema', schema: { type: 'object', properties: {}, additionalProperties: false } },
+    });
+  });
+
+  it('asks again when an answer is cut off or breaks the schema, then gives up', async () => {
+    const bad = reply('schema_enforcement_failed', '{');
+    expect(await connect(bad, reply('end_turn', '{}')).ask('hello', schema)).toBe('{}');
+    expect(await connect(bad, bad, bad).ask('hello', schema)).toBe('');
   });
 });
 

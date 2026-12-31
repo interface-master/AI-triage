@@ -138,14 +138,35 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--history` | How many past evenings agent 3 can look back on. The default is 200 |
 | `--seed` | The first evening to use. Change it to test on fresh complaints |
 | `--cases` | Complaints for each failure. The default is 10 |
-| `--model` | A Gemini model, or one on your own computer. The default is `gemini-3.5-flash-lite` |
-| `--thinking` | How long the model thinks first. Gemini: `minimal`, `low`, `medium` or `high`. Local: `off`, `on`, or a level the model supports |
+| `--model` | A Gemini or Claude model, or one on your own computer. The default is `gemini-3.5-flash-lite` |
+| `--thinking` | How long the model thinks first. Gemini: `minimal`, `low`, `medium` or `high`. Claude: `low`, `medium`, `high`, `xhigh` or `max`. Local: `off`, `on`, or a level the model supports |
 | `--guide` | Also tell both agents what a [normal evening](src/clerk/normal-guide.ts) looks like, such as the heat lamp's usual temperature |
 | `--timings` | Also give agent 2 the minutes each step took, worked out in code |
 | `--counts` | Also tell agent 3 [how every similar past ticket was solved](src/clerk/ticket-counts.ts), counted by the equipment used. Adds a `Counts 3` column, which answers from the counts with no AI |
 | `--check` | Agent 3 [checks each possible cause](src/clerk/check-causes.ts) on its own before it decides. This asks several more questions per complaint |
 | `--mistakes` | Also show who the last agent blamed by mistake, and why |
 | `--per-minute` | Gemini requests a minute. The default is 10. Local models have no limit |
+
+### Compare models
+
+One command runs a model through every step, on evenings kept back for the final score:
+
+```sh
+npm run compare -- --model qwen3.5:9b --thinking off
+npm run compare -- --model gemini-3.5-flash-lite --thinking high
+npm run compare -- --model claude-haiku-5-5 --thinking medium
+```
+
+| Column | What the model gets |
+| --- | --- |
+| `1 Complaint` | Agent 1: the complaint |
+| `2 Logs` | Agent 2: plus the raw logs |
+| `2 Timings` | Agent 2: plus normal values, and timings worked out in code |
+| `3 Tickets` | Agent 3: plus past tickets |
+| `3 Counts` | Agent 3: plus counts from the full ticket history |
+| `Look-up`, `Counts only` | No AI, for comparison |
+
+That is 650 requests for each model. If a run stops, the same command carries on. Claude models need an `ANTHROPIC_API_KEY` in `.env`, and paid credits. Add `--cases 1` for a short trial.
 
 ### Results so far
 
@@ -210,7 +231,7 @@ ollama pull qwen3.5:9b
 npm run score:ai -- --model qwen3.5:9b --thinking off --cases 2
 ```
 
-Any model name that doesn't start with `gemini-` goes to Ollama. This one is about 7 GB and suits a Mac with 16 GB of memory. Use Ollama 0.31.2 or newer, because older versions can ignore the answer format when thinking is off. If Ollama runs on another machine, set `OLLAMA_URL`.
+Any model name that doesn't start with `gemini-` or `claude-` goes to Ollama. This one is about 7 GB and suits a Mac with 16 GB of memory. Use Ollama 0.31.2 or newer, because older versions can ignore the answer format when thinking is off. If Ollama runs on another machine, set `OLLAMA_URL`.
 
 The same question always gets the saved answer, so a second run is instant. Change the prompt and it asks again.
 
