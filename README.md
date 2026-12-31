@@ -143,12 +143,12 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--guide` | Also tell both agents what a [normal evening](src/clerk/normal-guide.ts) looks like, such as the heat lamp's usual temperature |
 | `--timings` | Also give agent 2 the minutes each step took, worked out in code |
 | `--check` | Agent 3 [checks each possible cause](src/clerk/check-causes.ts) on its own before it decides. This asks several more questions per complaint |
-| `--mistakes` | Also show who AI agent 2 blamed by mistake, and why |
+| `--mistakes` | Also show who the last agent blamed by mistake, and why |
 | `--per-minute` | Gemini requests a minute. The default is 10. Local models have no limit |
 
 ### Results so far
 
-Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a Mac, with thinking off. The model never changed, only what it was given. After building agent 3, we ran everything again on evenings it had never been tested on.
+Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a Mac, with thinking off. The model never changed, only what it was given. After building agent 3, we ran the main versions again on new evenings.
 
 | Who files the ticket | Logs point at the right role | Logs are quiet or misleading | All | All, on new evenings |
 | --- | --- | --- | --- | --- |
@@ -156,11 +156,13 @@ Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a
 | AI agent 2: plus the logs | 30.0% | 2.9% | 15.4% | not run |
 | AI agent 2: plus normal values and timings | 58.3% | 4.3% | 29.2% | 26.9% |
 | **AI agent 3: plus past tickets** | **70.0%** | **67.1%** | **68.5%** | **70.8%** |
+| AI agent 3: also checking each cause first | not run | not run | not run | 70.8% |
 | No AI: copy the most common of 8 similar past tickets | 90.0% | 60.0% | 73.8% | 79.2% |
 | No AI: hand-written rules for agent 3 | 95.0% | 100.0% | 97.7% | 94.6% |
 
 - **Past tickets helped most,** mainly on the failures whose logs mislead. The result held on new evenings.
 - **The AI hasn't beaten simple code.** The look-up leads overall in both sets. When the logs mislead, the two are about level: 65% for the AI and 64% for the look-up across both sets.
+- **Extra steps didn't help this model.** Checking each cause first moved its mistakes to other failures, for the same score.
 - **The rules had an advantage.** They were written by someone who knew the failures. The AI wasn't told about them.
 - **Small differences may be chance.** An earlier change was worth 8 points on one set of complaints and 23 on another.
 
