@@ -147,26 +147,26 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 
 ### Results so far
 
-Every row used the same 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a Mac, with thinking off. The model never changed, only what it was given.
+Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a Mac, with thinking off. The model never changed, only what it was given. After building agent 3, we ran everything again on evenings it had never been tested on.
 
-| Who files the ticket | Logs point at the right role | Logs are quiet or misleading | All |
-| --- | --- | --- | --- |
-| AI agent 1: the complaint | 30.0% | 0.0% | 13.8% |
-| AI agent 2: plus the logs | 30.0% | 2.9% | 15.4% |
-| AI agent 2: plus normal values and timings | 58.3% | 4.3% | 29.2% |
-| **AI agent 3: plus past tickets** | **70.0%** | **67.1%** | **68.5%** |
-| No AI: copy the most common of 8 similar past tickets | 90.0% | 60.0% | 73.8% |
-| No AI: hand-written rules for agent 3 | 95.0% | 100.0% | 97.7% |
+| Who files the ticket | Logs point at the right role | Logs are quiet or misleading | All | All, on new evenings |
+| --- | --- | --- | --- | --- |
+| AI agent 1: the complaint | 30.0% | 0.0% | 13.8% | 12.3% |
+| AI agent 2: plus the logs | 30.0% | 2.9% | 15.4% | not run |
+| AI agent 2: plus normal values and timings | 58.3% | 4.3% | 29.2% | 26.9% |
+| **AI agent 3: plus past tickets** | **70.0%** | **67.1%** | **68.5%** | **70.8%** |
+| No AI: copy the most common of 8 similar past tickets | 90.0% | 60.0% | 73.8% | 79.2% |
+| No AI: hand-written rules for agent 3 | 95.0% | 100.0% | 97.7% | 94.6% |
 
-- **Past tickets helped most,** mainly on the failures whose logs mislead.
-- **The AI hasn't beaten simple code overall.** It leads the look-up only when the logs mislead, and that lead is 5 complaints out of 70.
+- **Past tickets helped most,** mainly on the failures whose logs mislead. The result held on new evenings.
+- **The AI hasn't beaten simple code.** The look-up leads overall in both sets. When the logs mislead, the two are about level: 65% for the AI and 64% for the look-up across both sets.
 - **The rules had an advantage.** They were written by someone who knew the failures. The AI wasn't told about them.
-- **These are single runs.** An earlier change was worth 8 points on one set of complaints and 23 on another, so small differences may be chance.
+- **Small differences may be chance.** An earlier change was worth 8 points on one set of complaints and 23 on another.
 
-To repeat agent 3's run:
+To repeat the run on new evenings:
 
 ```sh
-npm run score:ai -- --model qwen3.5:9b --thinking off --seed 1000 --agents 3 --guide --timings
+npm run score:ai -- --model qwen3.5:9b --thinking off --seed 2000 --agents 1,2,3 --guide --timings
 ```
 
 ### How agent 3 uses past tickets
