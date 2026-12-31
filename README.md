@@ -139,7 +139,7 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--seed` | The first evening to use. Change it to test on fresh complaints |
 | `--cases` | Complaints for each failure. The default is 10 |
 | `--model` | A Gemini or Claude model, or one on your own computer. The default is `gemini-3.5-flash-lite` |
-| `--thinking` | How long the model thinks first. Gemini: `minimal`, `low`, `medium` or `high`. Claude: `low`, `medium`, `high`, `xhigh` or `max`. Local: `off`, `on`, or a level the model supports |
+| `--thinking` | How long the model thinks first. Gemini: from `minimal` to `xhigh`, depending on the model. Claude: `low`, `medium`, `high`, `xhigh` or `max`. Local: `off`, `on`, or a level the model supports |
 | `--guide` | Also tell both agents what a [normal evening](src/clerk/normal-guide.ts) looks like, such as the heat lamp's usual temperature |
 | `--timings` | Also give agent 2 the minutes each step took, worked out in code |
 | `--counts` | Also tell agent 3 [how every similar past ticket was solved](src/clerk/ticket-counts.ts), counted by the equipment used. Adds a `Counts 3` column, which answers from the counts with no AI |
@@ -154,7 +154,7 @@ One command runs a model through every step, on evenings kept back for the final
 ```sh
 npm run compare -- --model qwen3.5:9b --thinking off
 npm run compare -- --model gemini-3.5-flash-lite --thinking high
-npm run compare -- --model claude-haiku-5-5 --thinking medium
+npm run compare -- --model claude-haiku-5-5 --thinking high
 ```
 
 | Column | What the model gets |
@@ -231,7 +231,7 @@ ollama pull qwen3.5:9b
 npm run score:ai -- --model qwen3.5:9b --thinking off --cases 2
 ```
 
-Any model name that doesn't start with `gemini-` or `claude-` goes to Ollama. This one is about 7 GB and suits a Mac with 16 GB of memory. Use Ollama 0.31.2 or newer, because older versions can ignore the answer format when thinking is off. If Ollama runs on another machine, set `OLLAMA_URL`.
+Any model name that doesn't start with `gemini-`, `gemma-` or `claude-` goes to Ollama. So `gemma4:12b` runs on your computer, and `gemma-4-31b-it` runs at Google. This one is about 7 GB and suits a Mac with 16 GB of memory. Use Ollama 0.31.2 or newer, because older versions can ignore the answer format when thinking is off. If Ollama runs on another machine, set `OLLAMA_URL`.
 
 The same question always gets the saved answer, so a second run is instant. Change the prompt and it asks again.
 

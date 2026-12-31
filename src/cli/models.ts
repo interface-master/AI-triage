@@ -7,7 +7,7 @@ import { saveAnswers } from '../clerk/saved-answers';
 import type { CaseView } from '../clerk/views';
 import type { RoleName } from '../sim/types';
 
-const GEMINI_THINKING = ['minimal', 'low', 'medium', 'high'];
+const GEMINI_THINKING = ['minimal', 'low', 'medium', 'high', 'xhigh'];
 const CLAUDE_THINKING = ['low', 'medium', 'high', 'xhigh', 'max'];
 const LOCAL_THINKING = ['off', 'on', 'low', 'medium', 'high', 'xhigh'];
 const NO_ANSWER = 'nobody';
@@ -32,19 +32,19 @@ export async function askAgent(view: CaseView, ask: AskModel, options: DecideOpt
   }
 }
 
-/** Gemini models run at Google and Claude models at Anthropic. Any other name is a model running on this computer with Ollama. */
+/** Gemini models, and hosted Gemma ones such as gemma-4-31b-it, run at Google, and Claude models at Anthropic. Any other name is a model running on this computer with Ollama. */
 function connect(model: string, thinking: string | undefined, requestsPerMinute: number): AskModel {
   if (existsSync('.env')) process.loadEnvFile('.env');
-  const gemini = model.startsWith('gemini-');
+  const google = /^(gemini|gemma)-/.test(model);
   const claude = model.startsWith('claude-');
-  const allowed = gemini ? GEMINI_THINKING : claude ? CLAUDE_THINKING : LOCAL_THINKING;
+  const allowed = google ? GEMINI_THINKING : claude ? CLAUDE_THINKING : LOCAL_THINKING;
   if (thinking !== undefined && !allowed.includes(thinking)) throw new Error(`For ${model}, --thinking must be one of: ${allowed.join(', ')}`);
 
   if (claude) {
     if (!process.env.ANTHROPIC_API_KEY) throw new Error('Set ANTHROPIC_API_KEY in a file named .env. See .env.example.');
     return connectClaude({ model, thinking });
   }
-  if (gemini) {
+  if (google) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) throw new Error('Set GEMINI_API_KEY in a file named .env. See .env.example. To see the prompts without a key, use npm run score:ai -- --preview.');
     return connectGemini({ apiKey, model, requestsPerMinute, thinking });
