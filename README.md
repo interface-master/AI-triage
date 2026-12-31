@@ -162,7 +162,7 @@ Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a
 | No AI: hand-written rules for agent 3 | 95.0% | 100.0% | 97.7% | 94.6% |
 
 - **Past tickets helped most,** mainly on the failures whose logs mislead. The result held on new evenings.
-- **The AI hasn't beaten simple code.** The look-up leads overall in both sets. When the logs mislead, the two are about level: 65% for the AI and 64% for the look-up across both sets.
+- **This small model hasn't beaten simple code.** The look-up leads overall in both sets. When the logs mislead, the two are about level: 65% for the AI and 64% for the look-up across both sets.
 - **Extra steps didn't help this model.** Checking each cause first moved its mistakes to other failures, for the same score.
 - **The rules had an advantage.** They were written by someone who knew the failures. The AI wasn't told about them.
 - **Small differences may be chance.** An earlier change was worth 8 points on one set of complaints and 23 on another.
@@ -175,6 +175,19 @@ The same test with two models, on the new evenings:
 | Gemini 3.5 Flash-Lite, minimal thinking | 14.6% | 44.6% | 78.5% |
 
 Both improve with each layer of context. Gemini's agent 3 is one ticket behind the look-up's 79.2%.
+
+Then we tried two changes to agent 3 on the same evenings: more thinking, and `--counts`, which adds how every similar past ticket was solved.
+
+| Agent 3 | Without counts | With counts |
+| --- | --- | --- |
+| Qwen3.5 9B on a Mac, thinking off | 70.8% | 76.2% |
+| Gemini 3.5 Flash-Lite, minimal thinking | 78.5% | 81.5% |
+| Gemini 3.5 Flash-Lite, high thinking | **88.5%** | not finished |
+| No AI: look-up, or the counts alone | 79.2% | 88.5% |
+
+- **With high thinking, the AI beats the look-up,** by 12 tickets out of 130.
+- **No finished run beats the counts alone.** Give a model the counts and that is the score it has to beat.
+- **The counts were designed after reading mistakes on these evenings,** so they still need a test on new ones.
 
 To repeat the run on new evenings:
 
