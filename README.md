@@ -142,6 +142,7 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--thinking` | How long the model thinks first. Gemini: `minimal`, `low`, `medium` or `high`. Local: `off`, `on`, or a level the model supports |
 | `--guide` | Also tell both agents what a [normal evening](src/clerk/normal-guide.ts) looks like, such as the heat lamp's usual temperature |
 | `--timings` | Also give agent 2 the minutes each step took, worked out in code |
+| `--counts` | Also tell agent 3 [how every similar past ticket was solved](src/clerk/ticket-counts.ts), counted by the equipment used. Adds a `Counts 3` column, which answers from the counts with no AI |
 | `--check` | Agent 3 [checks each possible cause](src/clerk/check-causes.ts) on its own before it decides. This asks several more questions per complaint |
 | `--mistakes` | Also show who the last agent blamed by mistake, and why |
 | `--per-minute` | Gemini requests a minute. The default is 10. Local models have no limit |

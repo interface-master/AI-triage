@@ -12,6 +12,7 @@ import { connectOllama } from '../src/clerk/ollama';
 import { writePrompt } from '../src/clerk/prompt';
 import { saveAnswers } from '../src/clerk/saved-answers';
 import { describeTimings } from '../src/clerk/timings';
+import { countPastTickets, decideByCounts } from '../src/clerk/ticket-counts';
 import { buildCase } from '../src/clerk/views';
 import { CAUSE_IDS, CAUSES, culpritOf } from '../src/sim/causes';
 import { runEvening } from '../src/sim/restaurant';
@@ -140,6 +141,34 @@ describe('agent 3', () => {
     expect(found.length / cases.length).toBeGreaterThan(0.85);
     const copied = cases.filter((c) => decideByLookUp(incidentOf(c), past) === CAUSES[c.cause].role);
     expect(copied.length).toBeLessThan(found.length);
+  });
+});
+
+describe('the ticket counts', () => {
+  const past = buildHistory(200);
+  const pager = pickCases(1, 0).find((c) => c.cause === 'pager-fails')!;
+  const incident = { complaint: pager.complaint, logs: buildCase(pager.records, pager.complaint, 2).logs! };
+
+  test('show that one pager stands out, using the full history', () => {
+    const counts = countPastTickets(incident, past);
+    const share = (label: string): number => {
+      const row = counts.find((c) => c.label === label)!;
+      return (new Map(row.solvedBy).get('maintenance') ?? 0) / row.total;
+    };
+    expect(counts[0]!.total).toBeGreaterThan(50);
+    expect(share('Those using pager-4')).toBeGreaterThan(share('All of them') + 0.2);
+  });
+
+  test('are given only to agent 3, and are left out unless asked for', () => {
+    const heading = '# How every similar past ticket was solved';
+    const agent3 = buildCase(pager.records, pager.complaint, 3, past);
+    expect(writePrompt(view(2), { counts: true })).toBe(writePrompt(view(2)));
+    expect(writePrompt(agent3)).not.toContain(heading);
+    expect(writePrompt(agent3, { counts: true })).toContain(heading);
+  });
+
+  test('give an answer even with no history', () => {
+    expect(decideByCounts(incident, [])).toBe(incident.logs.item.station);
   });
 });
 
