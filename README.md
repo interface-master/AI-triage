@@ -16,7 +16,7 @@ A kitchen behaves like a set of connected services. One order passes through man
 - [ ] Tickets filed in Jira
 - [x] A live React screen
 - [ ] Cloud setup with Terraform
-- [ ] Three AI models compared on the same cases
+- [ ] Three AI models compared on the same cases (two so far)
 
 ## Try it
 
@@ -165,6 +165,15 @@ Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a
 - **Extra steps didn't help this model.** Checking each cause first moved its mistakes to other failures, for the same score.
 - **The rules had an advantage.** They were written by someone who knew the failures. The AI wasn't told about them.
 - **Small differences may be chance.** An earlier change was worth 8 points on one set of complaints and 23 on another.
+
+The same test with two models, on the new evenings:
+
+| AI | Agent 1 | Agent 2 | Agent 3 |
+| --- | --- | --- | --- |
+| Qwen3.5 9B on a Mac, thinking off | 12.3% | 26.9% | 70.8% |
+| Gemini 3.5 Flash-Lite, minimal thinking | 14.6% | 44.6% | 78.5% |
+
+Both improve with each layer of context. Gemini's agent 3 is one ticket behind the look-up's 79.2%.
 
 To repeat the run on new evenings:
 
