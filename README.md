@@ -177,20 +177,25 @@ Two ways to help the same model, and they fix different problems.
 
 The experiment tests one model four ways: alone, with RAG, with a LoRA, and with both. The LoRA trains on solved complaints from eight made-up restaurants where different equipment is at fault. The equipment that is usually at fault here, such as `pager-4`, never breaks in training. If the LoRA still helps when `pager-4` breaks, it learned the skill and didn't memorise the equipment.
 
-This needs a Mac with Apple silicon and [mlx-lm](https://github.com/ml-explore/mlx-lm).
+All four run in Ollama as `qwen3.5:9b` with thinking off, like the earlier Qwen runs. The two versions without the LoRA need no training:
 
 ```sh
-python3 -m venv .venv && source .venv/bin/activate && pip install mlx-lm
-
-npm run lora:data    # writes the lessons to lora/
-mlx_lm.lora --model mlx-community/Qwen3.5-9B-4bit --train --data lora --adapter-path lora/adapter \
-  --mask-prompt --max-seq-length 4096 --batch-size 1 --grad-checkpoint --iters 700 --learning-rate 5e-5
-
-mlx_lm.server        # leave this running, and use a second terminal for the test
-npm run lora:test    # add --no-lora to test before training, or --cases 1 for a quick look
+npm run lora:test -- --no-lora
 ```
 
-`--max-seq-length` matters: the default cuts off the longest lessons, and the answer is at the end. On a Mac with little memory, use a smaller model such as `mlx-community/Qwen3.5-4B-4bit` in the training command, and add `--model` with the same name to the test.
+Training a 9B model of this kind needs more memory than most Macs have, so it runs on a rented GPU:
+
+1. Run `npm run lora:data`, which writes the lessons to `lora/`.
+2. Open [train-lora.ipynb](https://colab.research.google.com/github/interface-master/ai-triage/blob/lora/train-lora.ipynb) in Google Colab and run each step.
+3. Download `qwen-clerk.gguf` from Google Drive into this folder, and add it to Ollama with the same settings as the original:
+
+```sh
+ollama show --modelfile qwen3.5:9b | awk '/^FROM /{if (!done++) print "FROM ./qwen-clerk.gguf"; next} {print}' > Modelfile
+ollama create qwen-clerk -f Modelfile
+npm run lora:test
+```
+
+If you train again, use a new name such as `qwen-clerk-2` and add `--lora qwen-clerk-2` to the test. Answers are saved by model name.
 
 ### Results so far
 

@@ -25,7 +25,7 @@ const FIRST_TRAINING_SEED = 100_000;
 const FIRST_TRAINING_HISTORY = 1_100_000_000;
 const SEEDS_PER_RESTAURANT = 10_000;
 
-/** One solved complaint, in the form mlx-lm trains on. */
+/** One solved complaint, as a chat to train on. */
 export interface Lesson { messages: [{ role: 'user'; content: string }, { role: 'assistant'; content: string }] }
 
 /**

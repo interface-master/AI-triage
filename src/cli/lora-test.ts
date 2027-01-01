@@ -1,21 +1,15 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { AskModel } from '../clerk/agent';
 import { pickCases } from '../clerk/cases';
 import { buildHistory, type Restaurant } from '../clerk/history';
 import { PAST_EVENINGS, PROMPT, TRAINING_EQUIPMENT } from '../clerk/lessons';
-import { connectMlx } from '../clerk/mlx';
-import { saveAnswers } from '../clerk/saved-answers';
 import type { Score } from '../clerk/score';
 import { buildCase } from '../clerk/views';
 import { CAUSES, type CauseId } from '../sim/causes';
-import { askAgent } from './models';
+import { askAgent, openModel } from './models';
 import { fail, wholeNumber } from './options';
 import { printResults } from './results';
 
-/** The versions that need the LoRA come last, so the server only has to load it once per restaurant. */
+/** The versions that need the LoRA come last, so Ollama only has to swap models once per restaurant. */
 const VERSIONS = [
   { name: 'Alone', tickets: false, lora: false },
   { name: 'RAG', tickets: true, lora: false },
@@ -33,17 +27,19 @@ const RESTAURANTS: (Restaurant & { title: string; seed: number })[] = [
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
-      model: { type: 'string', default: 'mlx-community/Qwen3.5-9B-4bit' },
-      adapter: { type: 'string', default: 'lora/adapter' },
-      cases: { type: 'string', default: '5' },
-      url: { type: 'string', default: 'http://localhost:8080' },
+      model: { type: 'string', default: 'qwen3.5:9b' },
+      lora: { type: 'string', default: 'qwen-clerk' },
+      thinking: { type: 'string', default: 'off' },
+      cases: { type: 'string', default: '10' },
       'no-lora': { type: 'boolean', default: false },
     },
   });
   const perFailure = wholeNumber(values.cases, 'cases', 1);
   const versions = VERSIONS.filter(({ lora }) => !(lora && values['no-lora']));
-  const plain = open(values.model, values.url);
-  const trained = values['no-lora'] ? plain : open(values.model, values.url, values.adapter);
+  // The same connection as every other run, so answers already saved for the plain model are used again.
+  const open = (model: string) => openModel(model, values.thinking, 1).ask;
+  const plain = open(values.model);
+  const trained = open(values.lora);
 
   for (const { title, seed, ...restaurant } of RESTAURANTS) {
     const cases = pickCases(perFailure, seed, restaurant.culprits);
@@ -66,15 +62,6 @@ async function main(): Promise<void> {
     console.log(`\n=== ${title} (${cases.length} complaints) ===`);
     printResults(versions.map(({ name }) => name), results);
   }
-}
-
-/** Every LoRA has its own answers file, named after its contents, so training again never reuses old answers. */
-function open(model: string, url: string, adapter?: string): AskModel {
-  const weights = adapter && join(adapter, 'adapters.safetensors');
-  if (weights && !existsSync(weights)) throw new Error(`There is no LoRA in ${adapter} yet. Train it first, or add --no-lora to test without it.`);
-  const version = weights ? `-lora-${createHash('sha256').update(readFileSync(weights)).digest('hex').slice(0, 8)}` : '';
-  const file = `answers/mlx-${model.replace(/[/:]/g, '_')}${version}.jsonl`;
-  return saveAnswers(connectMlx({ model, url, adapter: adapter && resolve(adapter) }), file);
 }
 
 main().catch(fail);
