@@ -194,6 +194,18 @@ ollama create qwen-clerk -f Modelfile
 npm run lora:test
 ```
 
+#### Smaller models
+
+The same training works for the 2B and 4B versions of Qwen3.5, to see how much a LoRA helps a smaller model. Set `SIZE` at the top of the notebook, and use that size in each name. For 4B:
+
+```sh
+ollama pull qwen3.5:4b
+ollama show --modelfile qwen3.5:4b | awk '/^FROM /{if (!done++) print "FROM ./qwen-clerk-4b.gguf"; next} {print}' > Modelfile
+ollama create qwen-clerk-4b -f Modelfile
+npm run compare -- --model qwen3.5:4b --thinking off --seed 2000
+npm run compare -- --model qwen-clerk-4b --thinking off --seed 2000
+```
+
 The lessons are in `lora/`. To change them, edit `src/clerk/lessons.ts` and run `npm run lora:data`.
 
 If you train again, use a new name such as `qwen-clerk-2` and add `--lora qwen-clerk-2` to the test. Answers are saved by model name.
