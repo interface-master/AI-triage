@@ -208,6 +208,13 @@ npm run compare -- --model qwen-clerk-4b --thinking off --seed 2000
 
 If Ollama says `tensor 'blk.0.ssm_beta.weight' not found`, it is too old for the file. The trained models need Ollama 0.40.20 or newer.
 
+If it says `MTP block missing nextn.eh_proj`, the file came from an earlier version of the notebook. Turn off the speed-up it doesn't support:
+
+```sh
+printf 'FROM qwen-clerk\nPARAMETER draft_num_predict 0\n' > Modelfile
+ollama create qwen-clerk -f Modelfile
+```
+
 The lessons are in `lora/`. To change them, edit `src/clerk/lessons.ts` and run `npm run lora:data`.
 
 If you train again, use a new name such as `qwen-clerk-2` and add `--lora qwen-clerk-2` to the test. Answers are saved by model name.
