@@ -183,17 +183,18 @@ All four run in Ollama as `qwen3.5:9b` with thinking off, like the earlier Qwen 
 npm run lora:test -- --no-lora
 ```
 
-Training a 9B model of this kind needs more memory than most Macs have, so it runs on a rented GPU:
+Training a 9B model of this kind needs more memory than most Macs have, so it runs on Kaggle's free GPUs:
 
-1. Run `npm run lora:data`, which writes the lessons to `lora/`.
-2. Open [train-lora.ipynb](https://colab.research.google.com/github/interface-master/ai-triage/blob/lora/train-lora.ipynb) in Google Colab and run each step.
-3. Download `qwen-clerk.gguf` from Google Drive into this folder, and add it to Ollama with the same settings as the original:
+1. Open [train-lora.ipynb in Kaggle](https://www.kaggle.com/kernels/welcome?src=https://github.com/interface-master/AI-triage/blob/lora/train-lora.ipynb) and follow the steps at the top. Its first run is a short trial that shows whether the model fits.
+2. Download `qwen-clerk.gguf` from the notebook's output into this folder, and add it to Ollama with the same settings as the original:
 
 ```sh
 ollama show --modelfile qwen3.5:9b | awk '/^FROM /{if (!done++) print "FROM ./qwen-clerk.gguf"; next} {print}' > Modelfile
 ollama create qwen-clerk -f Modelfile
 npm run lora:test
 ```
+
+The lessons are in `lora/`. To change them, edit `src/clerk/lessons.ts` and run `npm run lora:data`.
 
 If you train again, use a new name such as `qwen-clerk-2` and add `--lora qwen-clerk-2` to the test. Answers are saved by model name.
 
