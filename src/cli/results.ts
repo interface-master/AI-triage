@@ -1,5 +1,5 @@
 import { average, type Score } from '../clerk/score';
-import { CAUSE_IDS, CULPRIT_CAUSE_IDS, type CauseId } from '../sim/causes';
+import { CAUSE_IDS, hasCulprit, NEW_CAUSE_IDS, type CauseId } from '../sim/causes';
 
 /** Prints one row per failure and one column per agent, grouped by whether the logs mislead. */
 export function printResults(columns: string[], results: Map<CauseId, Score[]>): void {
@@ -17,10 +17,10 @@ export function printResults(columns: string[], results: Map<CauseId, Score[]>):
     averageRow('  average', causes);
   };
 
-  const causes = CAUSE_IDS.filter((cause) => results.has(cause));
+  const causes = [...CAUSE_IDS, ...NEW_CAUSE_IDS].filter((cause) => results.has(cause));
   row('', [...columns, 'Complaints']);
-  group('The logs point at the right role', causes.filter((cause) => !CULPRIT_CAUSE_IDS.includes(cause)));
-  group('The logs are quiet, or point at the wrong role', causes.filter((cause) => CULPRIT_CAUSE_IDS.includes(cause)));
+  group('The logs point at the right role', causes.filter((cause) => !hasCulprit(cause)));
+  group('The logs are quiet, or point at the wrong role', causes.filter((cause) => hasCulprit(cause)));
   console.log('');
   averageRow('All failures', causes);
 }

@@ -37,7 +37,7 @@ export function tasteCourse(world: World, order: Order, course: Course, pickedUp
     const { prepBatch, rack, lot } = part.source;
     if (isCold(world, order, part, pickedUpAt)) found.push({ problem: 'cold', item: part.name, seat });
     if (isSpoiled(world, order, prepBatch) || isOverSalted(world, order, part)) found.push({ problem: 'salty', item: part.name, seat });
-    if (DELICATE.has(part.name) && (isSpoiled(world, order, rack) || isSpoiled(world, order, lot))) {
+    if (DELICATE.has(part.name) && (isSpoiled(world, order, rack) || isSpoiled(world, order, lot) || isTainted(world, order, part))) {
       found.push({ problem: 'strange', item: part.name, seat });
     }
   }
@@ -70,6 +70,13 @@ function isOverSalted(world: World, order: Order, part: Component): boolean {
   const salted = part.station === 'saute' && part.finishedAt !== null && world.isActive('saute-over-salts', part.finishedAt);
   if (salted) world.blame('saute-over-salts', order.id);
   return salted;
+}
+
+/** Fresh stock turns in a warm fridge, and cleaning spray settles on dishes stored beside it. */
+function isTainted(world: World, order: Order, part: Component): boolean {
+  const turned = part.source.lot !== null && part.finishedAt !== null && world.isActive('fridge-runs-warm', part.finishedAt);
+  if (turned) world.blame('fridge-runs-warm', order.id);
+  return turned || world.isBroken('cleaner-reaches-shelf', order.id, part.source.shelf);
 }
 
 function isSpoiled(world: World, order: Order, label: string | null): boolean {

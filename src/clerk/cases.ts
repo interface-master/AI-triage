@@ -10,11 +10,11 @@ export interface TestCase { cause: CauseId; records: Records; complaint: Complai
  * Picks a small, even set of complaints: one per evening, the same number for each failure.
  * The failures take turns, so a run that stops early still covers all of them.
  */
-export function pickCases(perFailure: number, firstSeed: number, culprits: Culprits = {}): TestCase[] {
+export function pickCases(perFailure: number, firstSeed: number, culprits: Culprits = {}, causes: readonly CauseId[] = CAUSE_IDS): TestCase[] {
   const cases: TestCase[] = [];
-  const nextSeed = new Map<CauseId, number>(CAUSE_IDS.map((cause) => [cause, firstSeed]));
+  const nextSeed = new Map<CauseId, number>(causes.map((cause) => [cause, firstSeed]));
   for (let round = 0; round < perFailure; round++) {
-    for (const cause of CAUSE_IDS) {
+    for (const cause of causes) {
       for (;;) {
         const seed = nextSeed.get(cause) as number;
         nextSeed.set(cause, seed + 1);

@@ -1,4 +1,4 @@
-import { CAUSES, CULPRIT_CAUSE_IDS, type CauseId } from '../src/sim/causes';
+import { CAUSE_IDS, CULPRIT_CAUSE_IDS, type CauseId } from '../src/sim/causes';
 import type { RoleName } from '../src/sim/types';
 
 export type Place = RoleName | 'guests' | 'clerk';
@@ -24,9 +24,14 @@ export const BREAKS: Record<CauseId, { label: string; at: Place }> = {
   'prep-doubles-salt': { label: 'Tub B gets double salt', at: 'prep-cook' },
   'dishwasher-skips-rinse': { label: 'Washer 2 skips the rinse', at: 'dishwasher' },
   'supplier-sends-old-stock': { label: 'Lakeside sends old stock', at: 'purchasing' },
+  // Not offered as buttons yet. The map can't draw their trouble.
+  'fry-runs-late': { label: 'Fry falls behind', at: 'fry' },
+  'fridge-runs-warm': { label: 'Walk-in fridge runs warm', at: 'maintenance' },
+  'terminal-sends-late': { label: 'Terminal 2 sends sauté its tickets late', at: 'order-system' },
+  'cleaner-reaches-shelf': { label: 'Cleaning spray reaches shelf 4', at: 'dishwasher' },
 };
 
-export const CLEAR = (Object.keys(CAUSES) as CauseId[]).filter((id) => !CULPRIT_CAUSE_IDS.includes(id));
+export const CLEAR = CAUSE_IDS.filter((id) => !CULPRIT_CAUSE_IDS.includes(id));
 export const MISLEADING = CULPRIT_CAUSE_IDS;
 
 /** The equipment drawn inside a component, by the names used in the logs. */

@@ -1,5 +1,5 @@
 import type { Records } from '../src/records/types';
-import { CAUSE_IDS } from '../src/sim/causes';
+import { CAUSE_IDS, NEW_CAUSE_IDS } from '../src/sim/causes';
 import { runEvening } from '../src/sim/restaurant';
 import { ROLES } from '../src/sim/types';
 
@@ -61,7 +61,7 @@ const COLD_CAUSES = [
   'terminal-fires-early', 'burner-runs-cold', 'pager-fails', 'plates-stored-cold',
 ] as const;
 
-describe.each(CAUSE_IDS)('when %s', (cause) => {
+describe.each([...CAUSE_IDS, ...NEW_CAUSE_IDS])('when %s', (cause) => {
   const evenings = SEEDS.map((seed) => runEvening({ seed, cause }));
 
   test('customers complain on most evenings', () => {

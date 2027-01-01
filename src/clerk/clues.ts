@@ -4,6 +4,7 @@ import type { Incident, Logs } from './views';
 /** A wait shorter than this is normal, or could be a wrong clock. */
 const SUSPICIOUS_MINUTES = 5;
 const LAMP_WORKING_ABOVE = 45;
+const FRIDGE_WORKING_BELOW = 8;
 
 export const NOT_USED = 'not used';
 
@@ -17,6 +18,12 @@ export function symptomOf(text: string): Symptom {
 export function lampIsOff({ readings }: Logs): boolean {
   const latest = readings.filter((reading) => reading.equipment === 'heat lamp').at(-1);
   return latest !== undefined && latest.celsius < LAMP_WORKING_ABOVE;
+}
+
+/** The search doesn't compare fridges, because nobody had seen one fail when it was written. */
+export function fridgeIsWarm({ readings }: Logs): boolean {
+  const latest = readings.filter((reading) => reading.equipment === 'walk-in fridge').at(-1);
+  return latest !== undefined && latest.celsius > FRIDGE_WORKING_BELOW;
 }
 
 /** Whoever the timeline says added the longest wait, if anyone did. */

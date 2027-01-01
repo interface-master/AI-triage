@@ -71,7 +71,7 @@ export function createMaintenance(): Role {
     const read = (equipment: string, celsius: number): void => {
       world.records.readings.push({ equipment, celsius: Math.round(celsius * 10) / 10, at: world.now });
     };
-    read('walk-in fridge', world.random.between(2.5, 4));
+    read('walk-in fridge', world.isActive('fridge-runs-warm') ? world.random.between(11, 14) : world.random.between(2.5, 4));
     read('heat lamp', world.isActive('heat-lamp-fails') ? world.random.between(22, 28) : world.random.between(58, 63));
     if (world.now < world.closesAt) world.send('maintenance', { type: 'check-equipment' }, 15);
   };

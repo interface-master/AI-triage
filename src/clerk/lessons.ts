@@ -1,9 +1,9 @@
-import { CAUSES, CULPRIT_CAUSE_IDS, culpritOf, type Culprits } from '../sim/causes';
+import { CAUSES, culpritOf, NEW_CAUSE_IDS, type Culprits } from '../sim/causes';
 import { Random } from '../sim/random';
 import { ANSWER_SCHEMA, type Answer } from './agent';
 import { pickCases, type TestCase } from './cases';
-import { cluesIn, lampIsOff, NOT_USED, slowestRole, symptomOf } from './clues';
-import { buildHistory } from './history';
+import { cluesIn, fridgeIsWarm, lampIsOff, NOT_USED, slowestRole, symptomOf } from './clues';
+import { buildHistory, buildNewHistory } from './history';
 import { askForJson } from './json-reply';
 import { findSimilar } from './look-up';
 import { writePrompt, type PromptOptions } from './prompt';
@@ -17,12 +17,23 @@ export const TRAINING_EQUIPMENT: Culprits[] = [
   { 'terminal-fires-early': 'terminal-1', 'burner-runs-cold': 'burner-3', 'pager-fails': 'pager-5', 'plates-stored-cold': 'shelf-2', 'prep-doubles-salt': 'tub-C', 'dishwasher-skips-rinse': 'washer-1', 'supplier-sends-old-stock': 'Northfield' },
 ];
 
+/** The same for the new failures, for training again once they have been solved a few times. */
+const NEW_EQUIPMENT: Culprits[] = [
+  { 'terminal-sends-late': 'terminal-4', 'cleaner-reaches-shelf': 'shelf-2' },
+  { 'terminal-sends-late': 'terminal-1', 'cleaner-reaches-shelf': 'shelf-1' },
+  { 'terminal-sends-late': 'terminal-1', 'cleaner-reaches-shelf': 'shelf-1' },
+  { 'terminal-sends-late': 'terminal-4', 'cleaner-reaches-shelf': 'shelf-1' },
+];
+
 export const PAST_EVENINGS = 200;
+/** How many solved tickets each new failure has by the time it is no longer new. */
+export const MANY_SOLVED = 30;
 /** What every version in the experiment reads, with or without the past tickets. */
 export const PROMPT: PromptOptions = { guide: true, timings: true };
 /** Training nights and their histories use seeds no test uses. */
 const FIRST_TRAINING_SEED = 100_000;
 const FIRST_TRAINING_HISTORY = 1_100_000_000;
+const FIRST_TRAINING_NEW_HISTORY = 1_400_000_000;
 const SEEDS_PER_RESTAURANT = 10_000;
 
 /** One solved complaint, as a chat to train on. */
@@ -39,21 +50,41 @@ export function writeLessons(restaurants: number, perFailure: number, first = 0)
   for (let i = first; i < first + restaurants; i++) {
     const culprits = TRAINING_EQUIPMENT[i % TRAINING_EQUIPMENT.length]!;
     const past = buildHistory(PAST_EVENINGS, { culprits, firstSeed: FIRST_TRAINING_HISTORY + i * SEEDS_PER_RESTAURANT });
-    for (const solved of pickCases(perFailure, FIRST_TRAINING_SEED + i * SEEDS_PER_RESTAURANT, culprits)) {
-      for (const tickets of [past, undefined]) {
-        const answer = solution(solved, culprits, tickets);
-        if (!answer) continue;
-        const view = buildCase(solved.records, solved.complaint, tickets ? 3 : 2, tickets);
-        lessons.push({
-          messages: [
-            { role: 'user', content: askForJson(writePrompt(view, PROMPT), ANSWER_SCHEMA) },
-            { role: 'assistant', content: JSON.stringify(answer) },
-          ],
-        });
-      }
-    }
+    lessons.push(...lessonsFrom(pickCases(perFailure, FIRST_TRAINING_SEED + i * SEEDS_PER_RESTAURANT, culprits), culprits, past));
   }
   return shuffle(lessons);
+}
+
+/** Lessons about the new failures only, from the same restaurants after each one has been solved many times. */
+export function writeNewLessons(restaurants: number, perFailure: number, first = 0): Lesson[] {
+  const lessons: Lesson[] = [];
+  for (let i = first; i < first + restaurants; i++) {
+    const culprits = { ...TRAINING_EQUIPMENT[i % TRAINING_EQUIPMENT.length]!, ...NEW_EQUIPMENT[i % NEW_EQUIPMENT.length]! };
+    const past = [
+      ...buildHistory(PAST_EVENINGS, { culprits, firstSeed: FIRST_TRAINING_HISTORY + i * SEEDS_PER_RESTAURANT }),
+      ...buildNewHistory(MANY_SOLVED, { culprits, firstSeed: FIRST_TRAINING_NEW_HISTORY + i * SEEDS_PER_RESTAURANT }),
+    ];
+    lessons.push(...lessonsFrom(pickCases(perFailure, FIRST_TRAINING_SEED + i * SEEDS_PER_RESTAURANT, culprits, NEW_CAUSE_IDS), culprits, past));
+  }
+  return shuffle(lessons);
+}
+
+function lessonsFrom(cases: TestCase[], culprits: Culprits, past: PastTicket[]): Lesson[] {
+  const lessons: Lesson[] = [];
+  for (const solved of cases) {
+    for (const tickets of [past, undefined]) {
+      const answer = solution(solved, culprits, tickets);
+      if (!answer) continue;
+      const view = buildCase(solved.records, solved.complaint, tickets ? 3 : 2, tickets);
+      lessons.push({
+        messages: [
+          { role: 'user', content: askForJson(writePrompt(view, PROMPT), ANSWER_SCHEMA) },
+          { role: 'assistant', content: JSON.stringify(answer) },
+        ],
+      });
+    }
+  }
+  return lessons;
 }
 
 /**
@@ -71,7 +102,7 @@ function solution({ cause, records, complaint }: TestCase, culprits: Culprits, p
     const found = [...used].find((name) => /[-A-Z]/.test(name) && ticket.sign.includes(name));
     return found ? [{ found, ticket }] : [];
   });
-  const culprit = CULPRIT_CAUSE_IDS.includes(cause) ? culpritOf(cause, culprits) : undefined;
+  const culprit = culpritOf(cause, culprits);
   if (!culprit) {
     return warnings.length === 0 ? { reason: `${seen} No similar past ticket blames anything this order used.`, role } : null;
   }
@@ -82,13 +113,14 @@ function solution({ cause, records, complaint }: TestCase, culprits: Culprits, p
 
 function firstLook({ complaint, logs }: Incident): string {
   const { item, station } = logs.item;
+  if (symptomOf(complaint.text) === 'strange' && fridgeIsWarm(logs)) return 'The walk-in fridge was reading warm.';
   if (symptomOf(complaint.text) !== 'cold') return `The ${item} was made by ${station}, and timings don't explain a bad taste.`;
   if (lampIsOff(logs)) return 'The heat lamp was reading cold.';
   const slowest = slowestRole(logs);
   return slowest ? `The longest delay in the logs was at ${slowest}.` : 'Nobody was slow and the heat lamp was working.';
 }
 
-function shuffle<T>(items: T[]): T[] {
+export function shuffle<T>(items: T[]): T[] {
   const random = new Random(FIRST_TRAINING_SEED);
   return items.map((item) => ({ item, order: random.next() })).sort((a, b) => a.order - b.order).map(({ item }) => item);
 }

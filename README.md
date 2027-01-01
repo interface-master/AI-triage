@@ -219,6 +219,28 @@ The lessons are in `lora/`. To change them, edit `src/clerk/lessons.ts` and run 
 
 If you train again, use a new name such as `qwen-clerk-2` and add `--lora qwen-clerk-2` to the test. Answers are saved by model name.
 
+### New failures
+
+Real teams keep meeting problems nobody has solved before. This test adds four failures that the restaurant, its past tickets and the first LoRA have never seen:
+
+| Failure | Belongs to | Why it is hard |
+| --- | --- | --- |
+| The fry station falls behind | `fry` | The logs show it, but no past answer was ever `fry` |
+| The walk-in fridge runs warm | `maintenance` | Only a temperature reading shows it, and the search doesn't compare fridge readings |
+| Terminal 2 sends sauté its tickets late | `order-system` | It looks like a slow sauté station |
+| Cleaning spray settles on shelf 4 | `busser` | It looks like a washer problem or old stock |
+
+It scores the same 40 complaints at three moments: when the failures are brand new, after 3 solved tickets for each, and after 30.
+
+```sh
+npm run new:test -- --no-ai    # Only the scores to beat. Takes seconds
+npm run new:test               # Compares qwen-new with qwen-clerk
+```
+
+`qwen-new` is a copy of the plain model, made with `ollama cp qwen3.5:9b qwen-new`. For the fourth moment, train again with `NEW_FAILURES = True` in the notebook, add the file to Ollama as `qwen-clerk-retrained`, and run `npm run new:test -- --lora qwen-clerk-retrained`.
+
+These failures are kept out of every other command, so earlier results don't change.
+
 ### Results so far
 
 Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a Mac, with thinking off. The model never changed, only what it was given. After building agent 3, we ran the main versions again on new evenings.

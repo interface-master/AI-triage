@@ -1,0 +1,37 @@
+import { pickCases } from '../src/clerk/cases';
+import { buildHistory, buildNewHistory } from '../src/clerk/history';
+import { writeLessons, writeNewLessons } from '../src/clerk/lessons';
+import { writePrompt } from '../src/clerk/prompt';
+import { buildCase } from '../src/clerk/views';
+import { CAUSE_IDS, CAUSES, culpritOf, hasCulprit, NEW_CAUSE_IDS } from '../src/sim/causes';
+
+const signs = NEW_CAUSE_IDS.map((cause) => CAUSES[cause].sign as string);
+
+test('ordinary runs, histories and lessons never contain a new failure', () => {
+  expect(CAUSE_IDS).toHaveLength(13);
+  expect(pickCases(1, 0).some(({ cause }) => NEW_CAUSE_IDS.includes(cause))).toBe(false);
+  expect(buildHistory(40).some(({ sign }) => signs.includes(sign))).toBe(false);
+  expect(JSON.stringify(writeLessons(1, 1))).not.toMatch(/cleaning cupboard|fridge was reading warm/);
+});
+
+test('a brand new failure leaves no hint in the past tickets, and a solved one does', () => {
+  const [solved] = pickCases(1, 0, {}, ['cleaner-reaches-shelf']);
+  const prompt = (perFailure: number) =>
+    writePrompt(buildCase(solved!.records, solved!.complaint, 3, [...buildHistory(40), ...buildNewHistory(perFailure)]));
+  expect(prompt(0)).not.toContain('cleaning cupboard');
+  expect(prompt(30)).toContain('cleaning cupboard');
+});
+
+test('each new failure gets the number of solved tickets asked for', () => {
+  expect(buildNewHistory(3)).toHaveLength(3 * NEW_CAUSE_IDS.length);
+});
+
+test('retraining never blames the equipment that is kept back for the test', () => {
+  const reasons = writeNewLessons(4, 2).map(({ messages }) => (JSON.parse(messages[1].content) as { reason: string }).reason);
+  expect(reasons.some((reason) => reason.includes('a similar past ticket says'))).toBe(true);
+  for (const cause of NEW_CAUSE_IDS.filter(hasCulprit)) {
+    const kept = (CAUSES[cause].sign as string);
+    for (const reason of reasons) expect(reason).not.toContain(kept);
+    expect(kept).toContain(culpritOf(cause));
+  }
+});

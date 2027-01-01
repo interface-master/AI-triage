@@ -11,6 +11,8 @@ interface Cause {
   culprit?: string;
   /** Already wrong when the restaurant opens, instead of starting part way through. */
   allEvening?: boolean;
+  /** Never happened before the new-failure experiment, so it is left out of every earlier run, history and lesson. */
+  isNew?: boolean;
 }
 
 /** Everything we can break. The clerk never sees which one we picked. */
@@ -91,13 +93,46 @@ export const CAUSES = {
     allEvening: true,
     sign: 'Everything that tasted off was made with stock from Lakeside.',
   },
+
+  // New failures. The first two show up in the logs. The others look like a failure above.
+  'fry-runs-late': {
+    role: 'fry',
+    isNew: true,
+    summary: 'The fry station fell behind, so finished plates waited for the fries.',
+    sign: 'Fried items were late on every order, while the other stations were on time.',
+  },
+  'fridge-runs-warm': {
+    role: 'maintenance',
+    isNew: true,
+    summary: 'The walk-in fridge was not cooling, so fresh ingredients started to turn.',
+    sign: 'The walk-in fridge was reading above 10 degrees. Stock from every supplier tasted off.',
+  },
+  'terminal-sends-late': {
+    role: 'order-system',
+    isNew: true,
+    culprit: 'terminal-2',
+    summary: 'Terminal 2 sent its tickets to sauté late, so the sides could not finish on time.',
+    sign: 'Sauté was only late on orders from terminal-2. Every burner was fine.',
+  },
+  'cleaner-reaches-shelf': {
+    role: 'busser',
+    isNew: true,
+    culprit: 'shelf-4',
+    summary: 'Clean dishes were stacked on shelf 4 beside the cleaning cupboard, and spray settled on them.',
+    sign: 'The strange-tasting items were all served on dishes from shelf-4, whichever washer cleaned them.',
+  },
 } as const satisfies Record<string, Cause>;
 
 export type CauseId = keyof typeof CAUSES;
-export const CAUSE_IDS = Object.keys(CAUSES) as CauseId[];
+const isNew = (id: CauseId): boolean => (CAUSES[id] as Cause).isNew ?? false;
+/** The failures in every ordinary run. Keep this list as it is, or every earlier result changes. */
+export const CAUSE_IDS = (Object.keys(CAUSES) as CauseId[]).filter((id) => !isNew(id));
+/** Failures that the restaurant, its ticket history and the first LoRA have never seen. */
+export const NEW_CAUSE_IDS = (Object.keys(CAUSES) as CauseId[]).filter(isNew);
 
-/** Causes tied to one piece of equipment or supply, which only ticket history can point to. */
-export const CULPRIT_CAUSE_IDS = CAUSE_IDS.filter((id) => culpritOf(id) !== undefined);
+/** Is this tied to one piece of equipment or supply, which only ticket history can point to? */
+export const hasCulprit = (id: CauseId): boolean => culpritOf(id) !== undefined;
+export const CULPRIT_CAUSE_IDS = CAUSE_IDS.filter(hasCulprit);
 
 /** Which equipment is at fault in one restaurant, where it differs from the usual. */
 export type Culprits = Partial<Record<CauseId, string>>;
