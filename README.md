@@ -206,6 +206,8 @@ npm run compare -- --model qwen3.5:4b --thinking off --seed 2000
 npm run compare -- --model qwen-clerk-4b --thinking off --seed 2000
 ```
 
+If Ollama says `tensor 'blk.0.ssm_beta.weight' not found`, it is too old for the file. The trained models need Ollama 0.40.20 or newer.
+
 The lessons are in `lora/`. To change them, edit `src/clerk/lessons.ts` and run `npm run lora:data`.
 
 If you train again, use a new name such as `qwen-clerk-2` and add `--lora qwen-clerk-2` to the test. Answers are saved by model name.
