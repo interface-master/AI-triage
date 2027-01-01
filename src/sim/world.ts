@@ -77,14 +77,19 @@ export class World {
    * Causes tied to one piece of equipment only count when the order used it.
    */
   isBroken(cause: CauseId, orderId: number, used?: string | null): boolean {
-    const active = this.isActive(cause) && (culpritOf(cause) === undefined || culpritOf(cause) === used);
+    const culprit = this.culpritNow(cause);
+    const active = this.isActive(cause) && (culprit === undefined || culprit === used);
     if (active) this.blame(cause, orderId);
     return active;
   }
 
   /** Is this failure spoiling supplies made with, or sent by, this culprit right now? */
   isBrokenSupply(cause: CauseId, used: string): boolean {
-    return this.isActive(cause) && culpritOf(cause) === used;
+    return this.isActive(cause) && this.culpritNow(cause) === used;
+  }
+
+  private culpritNow(cause: CauseId): string | undefined {
+    return this.failures.find((failure) => failure.cause === cause)?.culprit ?? culpritOf(cause);
   }
 
   trueCause(orderId: number): CauseId | null {

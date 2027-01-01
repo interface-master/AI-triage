@@ -9,6 +9,8 @@
     "score": "tsx src/cli/score.ts",
     "score:ai": "tsx src/cli/score-ai.ts",
     "compare": "tsx src/cli/compare.ts",
+    "lora:data": "tsx src/cli/lora-data.ts",
+    "lora:test": "tsx src/cli/lora-test.ts",
     "ui": "vite ui --open",
     "ui:build": "vite build ui",
     "typecheck": "tsc --noEmit && tsc -p ui",

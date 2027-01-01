@@ -1,0 +1,94 @@
+import { CAUSES, CULPRIT_CAUSE_IDS, culpritOf, type Culprits } from '../sim/causes';
+import { Random } from '../sim/random';
+import { ANSWER_SCHEMA, type Answer } from './agent';
+import { pickCases, type TestCase } from './cases';
+import { cluesIn, lampIsOff, NOT_USED, slowestRole, symptomOf } from './clues';
+import { buildHistory } from './history';
+import { askForJson } from './json-reply';
+import { findSimilar } from './look-up';
+import { writePrompt, type PromptOptions } from './prompt';
+import { buildCase, type Incident, type PastTicket } from './views';
+
+/** The equipment that can be at fault in a training restaurant. The usual culprits are left out, so the test on them is new to the model. */
+export const TRAINING_EQUIPMENT: Culprits[] = [
+  { 'terminal-fires-early': 'terminal-1', 'burner-runs-cold': 'burner-1', 'pager-fails': 'pager-1', 'plates-stored-cold': 'shelf-1', 'prep-doubles-salt': 'tub-A', 'dishwasher-skips-rinse': 'washer-1', 'supplier-sends-old-stock': 'Northfield' },
+  { 'terminal-fires-early': 'terminal-2', 'burner-runs-cold': 'burner-3', 'pager-fails': 'pager-2', 'plates-stored-cold': 'shelf-2', 'prep-doubles-salt': 'tub-C', 'dishwasher-skips-rinse': 'washer-1', 'supplier-sends-old-stock': 'Harbour' },
+  { 'terminal-fires-early': 'terminal-4', 'burner-runs-cold': 'burner-4', 'pager-fails': 'pager-3', 'plates-stored-cold': 'shelf-4', 'prep-doubles-salt': 'tub-A', 'dishwasher-skips-rinse': 'washer-1', 'supplier-sends-old-stock': 'Harbour' },
+  { 'terminal-fires-early': 'terminal-1', 'burner-runs-cold': 'burner-3', 'pager-fails': 'pager-5', 'plates-stored-cold': 'shelf-2', 'prep-doubles-salt': 'tub-C', 'dishwasher-skips-rinse': 'washer-1', 'supplier-sends-old-stock': 'Northfield' },
+];
+
+export const PAST_EVENINGS = 200;
+/** What every version in the experiment reads, with or without the past tickets. */
+export const PROMPT: PromptOptions = { guide: true, timings: true };
+/** Training nights and their histories use seeds no test uses. */
+const FIRST_TRAINING_SEED = 100_000;
+const FIRST_TRAINING_HISTORY = 1_100_000_000;
+const SEEDS_PER_RESTAURANT = 10_000;
+
+/** One solved complaint, in the form mlx-lm trains on. */
+export interface Lesson { messages: [{ role: 'user'; content: string }, { role: 'assistant'; content: string }] }
+
+/**
+ * Turns solved complaints into lessons: the clerk's own prompt goes in, and the right answer comes out.
+ * Each restaurant has its own faulty equipment and its own past tickets, so remembering "pager-2 is bad" doesn't
+ * help in the next one. What does help everywhere is checking tonight's logs against the past tickets.
+ * Start from a later restaurant to get lessons that share nothing with the earlier ones.
+ */
+export function writeLessons(restaurants: number, perFailure: number, first = 0): Lesson[] {
+  const lessons: Lesson[] = [];
+  for (let i = first; i < first + restaurants; i++) {
+    const culprits = TRAINING_EQUIPMENT[i % TRAINING_EQUIPMENT.length]!;
+    const past = buildHistory(PAST_EVENINGS, { culprits, firstSeed: FIRST_TRAINING_HISTORY + i * SEEDS_PER_RESTAURANT });
+    for (const solved of pickCases(perFailure, FIRST_TRAINING_SEED + i * SEEDS_PER_RESTAURANT, culprits)) {
+      for (const tickets of [past, undefined]) {
+        const answer = solution(solved, culprits, tickets);
+        if (!answer) continue;
+        const view = buildCase(solved.records, solved.complaint, tickets ? 3 : 2, tickets);
+        lessons.push({
+          messages: [
+            { role: 'user', content: askForJson(writePrompt(view, PROMPT), ANSWER_SCHEMA) },
+            { role: 'assistant', content: JSON.stringify(answer) },
+          ],
+        });
+      }
+    }
+  }
+  return shuffle(lessons);
+}
+
+/**
+ * The right answer, with a reason the model could have found in its prompt.
+ * Returns null when the tickets it was shown don't support the right answer, because that would teach guessing.
+ */
+function solution({ cause, records, complaint }: TestCase, culprits: Culprits, past?: PastTicket[]): Answer | null {
+  const { role } = CAUSES[cause];
+  const incident: Incident = { complaint, logs: buildCase(records, complaint, 2).logs! };
+  const seen = firstLook(incident);
+  if (!past) return { reason: `${seen} There are no past tickets to check it against.`, role };
+
+  const used = new Set([...cluesIn(incident).values()].filter((value) => value !== NOT_USED));
+  const warnings = findSimilar(incident, past).flatMap((ticket) => {
+    const found = [...used].find((name) => /[-A-Z]/.test(name) && ticket.sign.includes(name));
+    return found ? [{ found, ticket }] : [];
+  });
+  const culprit = CULPRIT_CAUSE_IDS.includes(cause) ? culpritOf(cause, culprits) : undefined;
+  if (!culprit) {
+    return warnings.length === 0 ? { reason: `${seen} No similar past ticket blames anything this order used.`, role } : null;
+  }
+  const match = warnings.find(({ found, ticket }) => found === culprit && ticket.solvedBy === role);
+  if (!match || warnings.some(({ found }) => found !== culprit)) return null;
+  return { reason: `${seen} This order used ${culprit}, and a similar past ticket says: "${match.ticket.sign}"`, role };
+}
+
+function firstLook({ complaint, logs }: Incident): string {
+  const { item, station } = logs.item;
+  if (symptomOf(complaint.text) !== 'cold') return `The ${item} was made by ${station}, and timings don't explain a bad taste.`;
+  if (lampIsOff(logs)) return 'The heat lamp was reading cold.';
+  const slowest = slowestRole(logs);
+  return slowest ? `The longest delay in the logs was at ${slowest}.` : 'Nobody was slow and the heat lamp was working.';
+}
+
+function shuffle<T>(items: T[]): T[] {
+  const random = new Random(FIRST_TRAINING_SEED);
+  return items.map((item) => ({ item, order: random.next() })).sort((a, b) => a.order - b.order).map(({ item }) => item);
+}

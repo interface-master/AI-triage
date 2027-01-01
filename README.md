@@ -168,6 +168,30 @@ npm run compare -- --model claude-haiku-5-5 --thinking high
 
 That is 650 requests for each model. If a run stops, the same command carries on. Claude models need an `ANTHROPIC_API_KEY` in `.env`, and paid credits. Add `--cases 1` for a short trial.
 
+### RAG and LoRA
+
+Two ways to help the same model, and they fix different problems.
+
+- **RAG** looks things up and puts them in the prompt. Use it for facts that change, such as which pager is broken this month. Agent 3's past tickets are RAG.
+- **LoRA** trains a small add-on to the model. Use it for a skill that stays the same, such as checking tonight's logs against what the past tickets blame.
+
+The experiment tests one model four ways: alone, with RAG, with a LoRA, and with both. The LoRA trains on solved complaints from eight made-up restaurants where different equipment is at fault. The equipment that is usually at fault here, such as `pager-4`, never breaks in training. If the LoRA still helps when `pager-4` breaks, it learned the skill and didn't memorise the equipment.
+
+This needs a Mac with Apple silicon and [mlx-lm](https://github.com/ml-explore/mlx-lm).
+
+```sh
+python3 -m venv .venv && source .venv/bin/activate && pip install mlx-lm
+
+npm run lora:data    # writes the lessons to lora/
+mlx_lm.lora --model mlx-community/Qwen3.5-9B-4bit --train --data lora --adapter-path lora/adapter \
+  --mask-prompt --max-seq-length 4096 --batch-size 1 --grad-checkpoint --iters 700 --learning-rate 5e-5
+
+mlx_lm.server        # leave this running, and use a second terminal for the test
+npm run lora:test    # add --no-lora to test before training, or --cases 1 for a quick look
+```
+
+`--max-seq-length` matters: the default cuts off the longest lessons, and the answer is at the end. On a Mac with little memory, use a smaller model such as `mlx-community/Qwen3.5-4B-4bit` in the training command, and add `--model` with the same name to the test.
+
 ### Results so far
 
 Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a Mac, with thinking off. The model never changed, only what it was given. After building agent 3, we ran the main versions again on new evenings.
