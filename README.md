@@ -138,13 +138,102 @@ This tries 10 complaints for each failure and scores the rules on the same compl
 | `--history` | How many past evenings agent 3 can look back on. The default is 200 |
 | `--seed` | The first evening to use. Change it to test on fresh complaints |
 | `--cases` | Complaints for each failure. The default is 10 |
-| `--model` | A Gemini model, or one on your own computer. The default is `gemini-3.5-flash-lite` |
-| `--thinking` | How long the model thinks first. Gemini: `minimal`, `low`, `medium` or `high`. Local: `off`, `on`, or a level the model supports |
+| `--model` | A Gemini or Claude model, or one on your own computer. The default is `gemini-3.5-flash-lite` |
+| `--thinking` | How long the model thinks first. Gemini: from `minimal` to `xhigh`, depending on the model. Claude: `low`, `medium`, `high`, `xhigh` or `max`. Local: `off`, `on`, or a level the model supports |
 | `--guide` | Also tell both agents what a [normal evening](src/clerk/normal-guide.ts) looks like, such as the heat lamp's usual temperature |
 | `--timings` | Also give agent 2 the minutes each step took, worked out in code |
+| `--counts` | Also tell agent 3 [how every similar past ticket was solved](src/clerk/ticket-counts.ts), counted by the equipment used. Adds a `Counts 3` column, which answers from the counts with no AI |
 | `--check` | Agent 3 [checks each possible cause](src/clerk/check-causes.ts) on its own before it decides. This asks several more questions per complaint |
 | `--mistakes` | Also show who the last agent blamed by mistake, and why |
 | `--per-minute` | Gemini requests a minute. The default is 10. Local models have no limit |
+
+### Compare models
+
+One command runs a model through every step, on evenings kept back for the final score:
+
+```sh
+npm run compare -- --model qwen3.5:9b --thinking off
+npm run compare -- --model gemini-3.5-flash-lite --thinking high
+npm run compare -- --model claude-haiku-5-5 --thinking high
+```
+
+| Column | What the model gets |
+| --- | --- |
+| `1 Complaint` | Agent 1: the complaint |
+| `2 Logs` | Agent 2: plus the raw logs |
+| `2 Timings` | Agent 2: plus normal values, and timings worked out in code |
+| `3 Tickets` | Agent 3: plus past tickets |
+| `3 Counts` | Agent 3: plus counts from the full ticket history |
+| `Look-up`, `Counts only` | No AI, for comparison |
+
+That is 650 requests for each model. If a run stops, the same command carries on. Claude models need an `ANTHROPIC_API_KEY` in `.env`, and paid credits. Add `--cases 1` for a short trial.
+
+### RAG and LoRA
+
+Two ways to help the same model, and they fix different problems.
+
+- **RAG** looks things up and puts them in the prompt. Use it for facts that change, such as which pager is broken this month. Agent 3's past tickets are RAG.
+- **LoRA** trains a small add-on to the model. Use it for a skill that stays the same, such as checking tonight's logs against what the past tickets blame.
+
+The experiment tests one model four ways: alone, with RAG, with a LoRA, and with both. The LoRA trains on solved complaints from eight made-up restaurants where different equipment is at fault. The equipment that is usually at fault here, such as `pager-4`, never breaks in training. If the LoRA still helps when `pager-4` breaks, it learned the skill and didn't memorise the equipment.
+
+All four run in Ollama as `qwen3.5:9b` with thinking off, like the earlier Qwen runs. The two versions without the LoRA need no training:
+
+```sh
+npm run lora:test -- --no-lora
+```
+
+**Results.** Each score covers 130 complaints. All four versions ran on the same Ollama, with thinking off.
+
+| Version | Equipment it saw break in training | Equipment it never saw break |
+| --- | --- | --- |
+| Alone | 32.3% | 25.4% |
+| LoRA | 59.2% | 55.4% |
+| RAG | 67.7% | 64.6% |
+| **RAG + LoRA** | **81.5%** | **80.0%** |
+| No AI: copy the most common of 8 similar past tickets | 71.5% | 79.2% |
+| No AI: the counts alone | 80.8% | 88.5% |
+
+- **They add to each other.** RAG alone beats the LoRA alone, and the two together beat both.
+- **The skill carried over.** The score is about the same with equipment that never broke in training. The kinds of failure were the same, though.
+- **Simple code is still close.** Together, the two restaurants give 210 of 260 for RAG + LoRA, 196 for copying the most common answer, and 220 for the counts alone.
+- **One failure got worse.** When a terminal tells the grill to start early, RAG + LoRA was right less often than RAG, 5 of 20 against 10.
+
+Training a 9B model of this kind needs more memory than most Macs have, so it runs on Kaggle's free GPUs:
+
+1. Open [train-lora.ipynb in Kaggle](https://www.kaggle.com/kernels/welcome?src=https://github.com/interface-master/AI-triage/blob/lora/train-lora.ipynb) and follow the steps at the top. Its first run is a short trial that shows whether the model fits.
+2. Download `qwen-clerk.gguf` from the notebook's output into this folder, and add it to Ollama with the same settings as the original:
+
+```sh
+ollama show --modelfile qwen3.5:9b | awk '/^FROM /{if (!done++) print "FROM ./qwen-clerk.gguf"; next} {print}' > Modelfile
+ollama create qwen-clerk -f Modelfile
+npm run lora:test
+```
+
+#### Smaller models
+
+The same training works for the 2B and 4B versions of Qwen3.5, to see how much a LoRA helps a smaller model. Set `SIZE` at the top of the notebook, and use that size in each name. For 4B:
+
+```sh
+ollama pull qwen3.5:4b
+ollama show --modelfile qwen3.5:4b | awk '/^FROM /{if (!done++) print "FROM ./qwen-clerk-4b.gguf"; next} {print}' > Modelfile
+ollama create qwen-clerk-4b -f Modelfile
+npm run compare -- --model qwen3.5:4b --thinking off --seed 2000
+npm run compare -- --model qwen-clerk-4b --thinking off --seed 2000
+```
+
+If Ollama says `tensor 'blk.0.ssm_beta.weight' not found`, it is too old for the file. The trained models need Ollama 0.40.20 or newer.
+
+If it says `MTP block missing nextn.eh_proj`, the file came from an earlier version of the notebook. Turn off the speed-up it doesn't support:
+
+```sh
+printf 'FROM qwen-clerk\nPARAMETER draft_num_predict 0\n' > Modelfile
+ollama create qwen-clerk -f Modelfile
+```
+
+The lessons are in `lora/`. To change them, edit `src/clerk/lessons.ts` and run `npm run lora:data`.
+
+If you train again, use a new name such as `qwen-clerk-2` and add `--lora qwen-clerk-2` to the test. Answers are saved by model name.
 
 ### Results so far
 
@@ -161,7 +250,7 @@ Each score covers 130 complaints, 10 for each failure. The AI is Qwen3.5 9B on a
 | No AI: hand-written rules for agent 3 | 95.0% | 100.0% | 97.7% | 94.6% |
 
 - **Past tickets helped most,** mainly on the failures whose logs mislead. The result held on new evenings.
-- **The AI hasn't beaten simple code.** The look-up leads overall in both sets. When the logs mislead, the two are about level: 65% for the AI and 64% for the look-up across both sets.
+- **This small model hasn't beaten simple code.** The look-up leads overall in both sets. When the logs mislead, the two are about level: 65% for the AI and 64% for the look-up across both sets.
 - **Extra steps didn't help this model.** Checking each cause first moved its mistakes to other failures, for the same score.
 - **The rules had an advantage.** They were written by someone who knew the failures. The AI wasn't told about them.
 - **Small differences may be chance.** An earlier change was worth 8 points on one set of complaints and 23 on another.
@@ -174,6 +263,19 @@ The same test with two models, on the new evenings:
 | Gemini 3.5 Flash-Lite, minimal thinking | 14.6% | 44.6% | 78.5% |
 
 Both improve with each layer of context. Gemini's agent 3 is one ticket behind the look-up's 79.2%.
+
+Then we tried two changes to agent 3 on the same evenings: more thinking, and `--counts`, which adds how every similar past ticket was solved.
+
+| Agent 3 | Without counts | With counts |
+| --- | --- | --- |
+| Qwen3.5 9B on a Mac, thinking off | 70.8% | 76.2% |
+| Gemini 3.5 Flash-Lite, minimal thinking | 78.5% | 81.5% |
+| Gemini 3.5 Flash-Lite, high thinking | **88.5%** | not finished |
+| No AI: look-up, or the counts alone | 79.2% | 88.5% |
+
+- **With high thinking, the AI beats the look-up,** by 12 tickets out of 130.
+- **No finished run beats the counts alone.** Give a model the counts and that is the score it has to beat.
+- **The counts were designed after reading mistakes on these evenings,** so they still need a test on new ones.
 
 To repeat the run on new evenings:
 
@@ -196,7 +298,7 @@ ollama pull qwen3.5:9b
 npm run score:ai -- --model qwen3.5:9b --thinking off --cases 2
 ```
 
-Any model name that doesn't start with `gemini-` goes to Ollama. This one is about 7 GB and suits a Mac with 16 GB of memory. Use Ollama 0.31.2 or newer, because older versions can ignore the answer format when thinking is off. If Ollama runs on another machine, set `OLLAMA_URL`.
+Any model name that doesn't start with `gemini-`, `gemma-` or `claude-` goes to Ollama. So `gemma4:12b` runs on your computer, and `gemma-4-31b-it` runs at Google. This one is about 7 GB and suits a Mac with 16 GB of memory. Use Ollama 0.31.2 or newer, because older versions can ignore the answer format when thinking is off. If Ollama runs on another machine, set `OLLAMA_URL`.
 
 The same question always gets the saved answer, so a second run is instant. Change the prompt and it asks again.
 

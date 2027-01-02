@@ -7,7 +7,7 @@ interface Cause {
   summary: string;
   /** What gave it away, as written when a ticket is closed. */
   sign: string;
-  /** The one piece of equipment or supply at fault. It is the same one every time, so past tickets are worth reading. */
+  /** The one piece of equipment or supply at fault. In one restaurant it is the same one every time, so past tickets are worth reading. */
   culprit?: string;
   /** Already wrong when the restaurant opens, instead of starting part way through. */
   allEvening?: boolean;
@@ -99,8 +99,26 @@ export const CAUSE_IDS = Object.keys(CAUSES) as CauseId[];
 /** Causes tied to one piece of equipment or supply, which only ticket history can point to. */
 export const CULPRIT_CAUSE_IDS = CAUSE_IDS.filter((id) => culpritOf(id) !== undefined);
 
-export function culpritOf(cause: CauseId): string | undefined {
-  return (CAUSES[cause] as Cause).culprit;
+/** Which equipment is at fault in one restaurant, where it differs from the usual. */
+export type Culprits = Partial<Record<CauseId, string>>;
+
+export function culpritOf(cause: CauseId, culprits: Culprits = {}): string | undefined {
+  return culprits[cause] ?? (CAUSES[cause] as Cause).culprit;
+}
+
+/** How a ticket is closed in one restaurant, naming the equipment that is at fault there. */
+export function closingNotes(cause: CauseId, culprits: Culprits = {}): { role: RoleName; summary: string; sign: string } {
+  const { role, summary, sign, culprit } = CAUSES[cause] as Cause;
+  const actual = culpritOf(cause, culprits);
+  if (!culprit || !actual || actual === culprit) return { role, summary, sign };
+  // Summaries write "Pager 4" or "shelf 3" where the logs write "pager-4" and "shelf-3".
+  const spoken = (name: string): string => name.replace('-', ' ');
+  const capital = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
+  const rename = (text: string): string => text
+    .replaceAll(culprit, actual)
+    .replaceAll(spoken(culprit), spoken(actual))
+    .replaceAll(capital(spoken(culprit)), capital(spoken(actual)));
+  return { role, summary: rename(summary), sign: rename(sign) };
 }
 
 export function isCauseId(value: string): value is CauseId {
@@ -112,6 +130,8 @@ export interface Failure {
   cause: CauseId;
   startsAt: number;
   endsAt: number;
+  /** The equipment at fault, when it isn't the usual one. */
+  culprit?: string;
 }
 
 export function lastsAllEvening(cause: CauseId): boolean {

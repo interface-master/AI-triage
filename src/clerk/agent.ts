@@ -11,7 +11,7 @@ export type AskModel = (prompt: string, schema: object) => Promise<string>;
 export class UnusableAnswer extends Error {}
 
 /** The reason comes first, so the model thinks before it picks a role. */
-const ANSWER_SCHEMA = {
+export const ANSWER_SCHEMA = {
   type: 'object',
   properties: { reason: { type: 'string' }, role: { type: 'string', enum: ROLES } },
   required: ['reason', 'role'],

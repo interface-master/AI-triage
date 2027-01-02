@@ -4,3 +4,5 @@ coverage
 *.log
 answers
 dist
+*.gguf
+Modelfile

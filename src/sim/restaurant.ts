@@ -7,7 +7,7 @@ import { createOrderSystem } from '../roles/order-system';
 import { createSaute } from '../roles/saute';
 import { createBartender, createColdStation, createFry, createPastry } from '../roles/simple-stations';
 import { createWaiter } from '../roles/waiter';
-import { lastsAllEvening, type CauseId, type Failure } from './causes';
+import { lastsAllEvening, type CauseId, type Culprits, type Failure } from './causes';
 import { Random } from './random';
 import { ROLES, type RoleName } from './types';
 import { World, type Role } from './world';
@@ -16,6 +16,8 @@ export interface EveningOptions {
   seed: number;
   /** What to break. Leave out for a calm evening. */
   cause?: CauseId;
+  /** Which equipment is at fault in this restaurant, where it differs from the usual. */
+  culprits?: Culprits;
   /** Break exactly these things at these times, instead of one cause at a time picked from the seed. */
   failures?: Failure[];
   /** Minutes until the host stops seating. */
@@ -23,9 +25,9 @@ export interface EveningOptions {
 }
 
 /** Runs one evening from opening to the last cleared table. */
-export function runEvening({ seed, cause, failures: planned, closesAt = 180 }: EveningOptions): Evening {
+export function runEvening({ seed, cause, culprits = {}, failures: planned, closesAt = 180 }: EveningOptions): Evening {
   const random = new Random(seed);
-  const failures: Failure[] = planned ?? (cause ? [planFailure(cause, random, closesAt)] : []);
+  const failures: Failure[] = planned ?? (cause ? [{ ...planFailure(cause, random, closesAt), ...(culprits[cause] && { culprit: culprits[cause] }) }] : []);
 
   const staff: Record<RoleName, Role> = {
     host: createHost(),

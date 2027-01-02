@@ -1,4 +1,5 @@
 import type { AskModel } from './agent';
+import { askForJson, withoutCodeFence } from './json-reply';
 
 const ATTEMPTS = 3;
 /** Room for the logs, the model's thinking and its answer. Ollama cuts off the start of longer prompts without saying so. */
@@ -31,7 +32,7 @@ export function connectOllama({ model, url, thinking, fetch: send = fetch }: Oll
           body: JSON.stringify({
             model,
             // Not every local model is held to the schema, so ask for it in words too.
-            messages: [{ role: 'user', content: `${prompt}\n\nReply only with JSON in this form: ${exampleOf(schema)}` }],
+            messages: [{ role: 'user', content: askForJson(prompt, schema) }],
             format: schema,
             ...(think !== undefined && { think }),
             // Streaming keeps the connection alive while a slow model thinks.
@@ -72,10 +73,4 @@ async function readChunks(response: Response, model: string): Promise<OllamaChun
   }
 }
 
-function exampleOf(schema: object): string {
-  const { properties = {} } = schema as { properties?: object };
-  return `{${Object.keys(properties).map((name) => `"${name}": "..."`).join(', ')}}`;
-}
-
 const tooSlow = (model: string): Error => new Error(`${model} took more than ${TIMEOUT_MS / 60_000} minutes on one question. Try a smaller model or --thinking off.`);
-const withoutCodeFence = (text: string): string => text.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');

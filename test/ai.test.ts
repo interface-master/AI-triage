@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { decideWithAI, UnusableAnswer } from '../src/clerk/agent';
 import { possibleCauses } from '../src/clerk/check-causes';
 import { pickCases } from '../src/clerk/cases';
+import { connectClaude } from '../src/clerk/claude';
 import { connectGemini, DailyLimitReached } from '../src/clerk/gemini';
 import { buildHistory } from '../src/clerk/history';
 import { decideByLookUp, findSimilar } from '../src/clerk/look-up';
@@ -12,6 +13,7 @@ import { connectOllama } from '../src/clerk/ollama';
 import { writePrompt } from '../src/clerk/prompt';
 import { saveAnswers } from '../src/clerk/saved-answers';
 import { describeTimings } from '../src/clerk/timings';
+import { countPastTickets, decideByCounts } from '../src/clerk/ticket-counts';
 import { buildCase } from '../src/clerk/views';
 import { CAUSE_IDS, CAUSES, culpritOf } from '../src/sim/causes';
 import { runEvening } from '../src/sim/restaurant';
@@ -143,6 +145,34 @@ describe('agent 3', () => {
   });
 });
 
+describe('the ticket counts', () => {
+  const past = buildHistory(200);
+  const pager = pickCases(1, 0).find((c) => c.cause === 'pager-fails')!;
+  const incident = { complaint: pager.complaint, logs: buildCase(pager.records, pager.complaint, 2).logs! };
+
+  test('show that one pager stands out, using the full history', () => {
+    const counts = countPastTickets(incident, past);
+    const share = (label: string): number => {
+      const row = counts.find((c) => c.label === label)!;
+      return (new Map(row.solvedBy).get('maintenance') ?? 0) / row.total;
+    };
+    expect(counts[0]!.total).toBeGreaterThan(50);
+    expect(share('Those using pager-4')).toBeGreaterThan(share('All of them') + 0.2);
+  });
+
+  test('are given only to agent 3, and are left out unless asked for', () => {
+    const heading = '# How every similar past ticket was solved';
+    const agent3 = buildCase(pager.records, pager.complaint, 3, past);
+    expect(writePrompt(view(2), { counts: true })).toBe(writePrompt(view(2)));
+    expect(writePrompt(agent3)).not.toContain(heading);
+    expect(writePrompt(agent3, { counts: true })).toContain(heading);
+  });
+
+  test('give an answer even with no history', () => {
+    expect(decideByCounts(incident, [])).toBe(incident.logs.item.station);
+  });
+});
+
 describe('checking each cause first', () => {
   const past = buildHistory(60);
   const busy = pickCases(3, 50).at(-1)!;
@@ -244,6 +274,30 @@ describe('the Gemini connection', () => {
     const { ask, send } = connect(Response.json({ error: { message: 'API key not valid' } }, { status: 400 }));
     await expect(ask('hello', {})).rejects.toThrow('API key not valid');
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the Claude connection', () => {
+  const schema = { type: 'object', properties: {}, propertyOrdering: ['role'] };
+  const reply = (stop_reason: string, text: string) => ({ stop_reason, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }] });
+  const connect = (...replies: object[]) => {
+    const create = jest.fn();
+    replies.forEach((value) => create.mockResolvedValueOnce(value));
+    return { create, ask: connectClaude({ model: 'claude-m', thinking: 'high', client: { messages: { create } } as never }) };
+  };
+
+  it('returns the answer without the thinking, and sends a schema Claude accepts', async () => {
+    const { create, ask } = connect(reply('end_turn', '{}'));
+    expect(await ask('hello', schema)).toBe('{}');
+    expect(create.mock.calls[0][0].output_config).toEqual({
+      effort: 'high', format: { type: 'json_schema', schema: { type: 'object', properties: {}, additionalProperties: false } },
+    });
+  });
+
+  it('asks again when an answer is cut off or breaks the schema, then gives up', async () => {
+    const bad = reply('schema_enforcement_failed', '{');
+    expect(await connect(bad, reply('end_turn', '{}')).ask('hello', schema)).toBe('{}');
+    expect(await connect(bad, bad, bad).ask('hello', schema)).toBe('');
   });
 });
 

@@ -1,7 +1,8 @@
 import type { AskModel } from './agent';
 
 const ATTEMPTS = 6;
-const TIMEOUT_MS = 60_000;
+/** The larger models can think for minutes. */
+const TIMEOUT_MS = 5 * 60_000;
 
 /** The free allowance for today is used up. */
 export class DailyLimitReached extends Error {}
