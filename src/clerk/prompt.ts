@@ -41,12 +41,15 @@ export function writePrompt(view: CaseView, { guide = false, timings = false, co
   ].join('\n\n');
 }
 
+/** The other complaints tonight that an agent gets to read. */
+export const recentTonight = (tonight: Incident[], now: Minutes): Incident[] =>
+  tonight.filter((other) => now - other.complaint.at <= RECENT_MINUTES).slice(-MOST_RECENT);
+
 export function describeTonight(tonight: Incident[], now: Minutes): string {
-  const recent = tonight.filter((other) => now - other.complaint.at <= RECENT_MINUTES).slice(-MOST_RECENT);
   return `# Other complaints tonight
 Not solved yet. They may or may not have the same cause.
 
-${list(recent.map((other) => `- ${time(other.complaint.at)} ${describeBriefly(other)}`))}`;
+${list(recentTonight(tonight, now).map((other) => `- ${time(other.complaint.at)} ${describeBriefly(other)}`))}`;
 }
 
 function describePast(past: PastTicket[]): string {

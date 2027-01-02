@@ -29,7 +29,7 @@ test('each new failure gets the number of solved tickets asked for', () => {
 
 test('retraining never blames the equipment that is kept back for the test', () => {
   const reasons = writeNewLessons(4, 2).map(({ messages }) => (JSON.parse(messages[1].content) as { reason: string }).reason);
-  expect(reasons.some((reason) => reason.includes('a similar past ticket says'))).toBe(true);
+  expect(reasons.some((reason) => reason.includes('a past ticket says'))).toBe(true);
   for (const cause of NEW_CAUSE_IDS.filter(hasCulprit)) {
     const kept = (CAUSES[cause].sign as string);
     for (const reason of reasons) expect(reason).not.toContain(kept);
@@ -44,5 +44,20 @@ test('the varied search shows at most 2 tickets with the same closing note, and 
     const counts = Map.groupBy(findSimilar(incident, past, 'varied'), ({ sign }) => sign);
     expect(Math.max(...[...counts.values()].map((same) => same.length))).toBeLessThanOrEqual(2);
     expect(findSimilar(incident, past)).toEqual(findSimilar(incident, past, 'usual'));
+  }
+});
+
+test('retraining lessons only quote and count what the model can read', () => {
+  const lessons = writeNewLessons(1, 1).map(({ messages }) => ({
+    prompt: messages[0].content, reason: (JSON.parse(messages[1].content) as { reason: string }).reason,
+  }));
+  const counting = lessons.filter(({ reason }) => reason.includes('similar complaints tonight'));
+  expect(counting.length).toBeGreaterThan(0);
+  for (const { prompt, reason } of lessons) {
+    for (const [, sign] of reason.matchAll(/"([^"]+)"/g)) expect(prompt).toContain(sign);
+    const [, used, shared] = /used (\S+), like (\d+) of/.exec(reason) ?? [];
+    if (!used) continue;
+    const tonight = prompt.split('# Other complaints tonight')[1]!.split('# Similar tickets')[0]!;
+    expect(tonight.split('\n').filter((line) => line.includes(used)).length).toBeGreaterThanOrEqual(Number(shared));
   }
 });

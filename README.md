@@ -253,7 +253,12 @@ npm run new:test -- --no-ai    # Only the scores to beat. Takes seconds
 npm run new:test               # Compares qwen-new with qwen-clerk
 ```
 
-`qwen-new` is a copy of the plain model, made with `ollama cp qwen3.5:9b qwen-new`. For the fourth moment, train again with `NEW_FAILURES = True` in the notebook, add the file to Ollama as `qwen-clerk-retrained`, and run `npm run new:test -- --lora qwen-clerk-retrained`.
+`qwen-new` is a copy of the plain model, made with `ollama cp qwen3.5:9b qwen-new`. For the fourth moment, train again with `NEW_FAILURES = True` in the notebook, add the file to Ollama as `qwen-clerk-retrained`, and run these. The second checks that it still handles the old failures:
+
+```sh
+npm run new:test -- --seed 8000 --search varied --lora qwen-clerk-retrained
+npm run lora:test -- --model qwen-new --search varied --lora qwen-clerk-retrained
+```
 
 **Results with Qwen3.5 9B**
 
@@ -272,6 +277,22 @@ The LoRA's skill carried over to new equipment, but mostly not to new kinds of p
 npm run new:test -- --seed 8000
 npm run new:test -- --seed 8000 --search varied
 ```
+
+**Results on fresh complaints** (`--seed 8000`, 40 complaints for each score)
+
+| Version | Search | Brand new | 3 solved tickets each | 30 solved tickets each |
+| --- | --- | --- | --- | --- |
+| RAG, Qwen3.5 9B | usual | 2.5% | 10.0% | 35.0% |
+| RAG + LoRA, Qwen3.5 9B | usual | 15.0% | 25.0% | 32.5% |
+| RAG, Qwen3.5 9B | varied | 5.0% | 17.5% | 20.0% |
+| RAG + LoRA, Qwen3.5 9B | varied | 20.0% | 27.5% | 47.5% |
+| **RAG, Gemini 3.5 Flash-Lite, high thinking** | varied | **52.5%** | **72.5%** | **85.0%** |
+| No AI: copy the most common answer | varied | 0.0% | 47.5% | 67.5% |
+| No AI: hand-written rules | varied | 22.5% | 72.5% | 72.5% |
+
+A stronger model does far better with the same information, so the small model is the main limit here. On the old failures, the varied search lowered plain Qwen with RAG from 66.2% to 54.2% and left RAG + LoRA level, at 81.2% instead of 80.8%. It shows more kinds of past problem, which only helps a model that can choose between them.
+
+**Lessons for training again.** `lora/with-new-failures/` covers all 17 failures and uses the varied search. Each answer rules out past tickets whose delays looked different, then checks which equipment tonight's other complaints also used. A complaint is left out when that method gives the wrong role.
 
 To see whether a stronger model does better, name it and leave out the LoRA:
 

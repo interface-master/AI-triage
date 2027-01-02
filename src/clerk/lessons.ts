@@ -1,12 +1,13 @@
-import { CAUSES, culpritOf, NEW_CAUSE_IDS, type Culprits } from '../sim/causes';
+import { CAUSE_IDS, CAUSES, culpritOf, hasCulprit, NEW_CAUSE_IDS, type Culprits } from '../sim/causes';
 import { Random } from '../sim/random';
+import type { RoleName } from '../sim/types';
 import { ANSWER_SCHEMA, type Answer } from './agent';
 import { pickCases, type TestCase } from './cases';
 import { cluesIn, fridgeIsWarm, lampIsOff, NOT_USED, slowestRole, symptomOf } from './clues';
 import { buildHistory, buildNewHistory } from './history';
 import { askForJson } from './json-reply';
-import { findSimilar } from './look-up';
-import { writePrompt, type PromptOptions } from './prompt';
+import { findSimilar, type Search } from './look-up';
+import { recentTonight, writePrompt, type PromptOptions } from './prompt';
 import { buildCase, type Incident, type PastTicket } from './views';
 
 /** The equipment that can be at fault in a training restaurant. The usual culprits are left out, so the test on them is new to the model. */
@@ -55,7 +56,11 @@ export function writeLessons(restaurants: number, perFailure: number, first = 0)
   return shuffle(lessons);
 }
 
-/** Lessons about the new failures only, from the same restaurants after each one has been solved many times. */
+/**
+ * Lessons for training again, once each new failure has been solved many times. They cover the old failures too,
+ * because the model could forget them otherwise. They use the varied search, so the model learns to choose
+ * between past tickets that point at different roles.
+ */
 export function writeNewLessons(restaurants: number, perFailure: number, first = 0): Lesson[] {
   const lessons: Lesson[] = [];
   for (let i = first; i < first + restaurants; i++) {
@@ -64,27 +69,76 @@ export function writeNewLessons(restaurants: number, perFailure: number, first =
       ...buildHistory(PAST_EVENINGS, { culprits, firstSeed: FIRST_TRAINING_HISTORY + i * SEEDS_PER_RESTAURANT }),
       ...buildNewHistory(MANY_SOLVED, { culprits, firstSeed: FIRST_TRAINING_NEW_HISTORY + i * SEEDS_PER_RESTAURANT }),
     ];
-    lessons.push(...lessonsFrom(pickCases(perFailure, FIRST_TRAINING_SEED + i * SEEDS_PER_RESTAURANT, culprits, NEW_CAUSE_IDS), culprits, past));
+    const cases = pickCases(perFailure, FIRST_TRAINING_SEED + i * SEEDS_PER_RESTAURANT, culprits, [...CAUSE_IDS, ...NEW_CAUSE_IDS]);
+    lessons.push(...lessonsFrom(cases, culprits, past, 'varied'));
   }
   return shuffle(lessons);
 }
 
-function lessonsFrom(cases: TestCase[], culprits: Culprits, past: PastTicket[]): Lesson[] {
+function lessonsFrom(cases: TestCase[], culprits: Culprits, past: PastTicket[], search: Search = 'usual'): Lesson[] {
   const lessons: Lesson[] = [];
   for (const solved of cases) {
     for (const tickets of [past, undefined]) {
-      const answer = solution(solved, culprits, tickets);
+      const answer = tickets && search === 'varied' ? weighTickets(solved, tickets) : solution(solved, culprits, tickets);
       if (!answer) continue;
       const view = buildCase(solved.records, solved.complaint, tickets ? 3 : 2, tickets);
       lessons.push({
         messages: [
-          { role: 'user', content: askForJson(writePrompt(view, PROMPT), ANSWER_SCHEMA) },
+          { role: 'user', content: askForJson(writePrompt(view, { ...PROMPT, search }), ANSWER_SCHEMA) },
           { role: 'assistant', content: JSON.stringify(answer) },
         ],
       });
     }
   }
   return lessons;
+}
+
+/**
+ * Chooses between past tickets that blame different things, using only what the prompt shows: rule out the ones
+ * whose delays looked different, then see which equipment tonight's other complaints also used.
+ * Returns null when that gives the wrong answer, because the lesson would teach guessing.
+ */
+function weighTickets({ cause, records, complaint }: TestCase, past: PastTicket[]): Answer | null {
+  const { logs, tickets } = buildCase(records, complaint, 3, past);
+  const incident: Incident = { complaint, logs: logs! };
+  const seen = firstLook(incident);
+  const used = equipmentIn(incident);
+  const alike = recentTonight(tickets!.tonight, complaint.at).filter((other) => looksLike(other, incident));
+
+  const shown = findSimilar(incident, past, 'varied').filter((ticket) => looksLike(ticket, incident));
+  const warnings = new Map<string, { found: string; ticket: PastTicket; shared: number }>();
+  for (const ticket of shown) {
+    const found = used.find((name) => ticket.sign.includes(name));
+    if (!found) continue;
+    warnings.set(ticket.sign, { found, ticket, shared: alike.filter((other) => equipmentIn(other).includes(found)).length });
+  }
+  // With few similar complaints tonight, sharing equipment could be chance, so one unchallenged warning is enough.
+  const ranked = [...warnings.values()].filter(({ shared }) => shared >= alike.length / 2).sort((a, b) => b.shared - a.shared);
+  const [best, next] = ranked;
+  const answer = (role: RoleName, why: string): Answer | null => (role === CAUSES[cause].role ? { reason: `${seen} ${why}`, role } : null);
+
+  if (best && (!next || next.shared < best.shared)) {
+    const others = alike.length > 0 ? `, like ${best.shared} of ${alike.length} similar complaints tonight` : '';
+    return answer(best.ticket.solvedBy, `This order used ${best.found}${others}, and a past ticket says: "${best.ticket.sign}"`);
+  }
+  if (best) return null;
+  const plain = shown.find((ticket) => ticket.solvedBy === CAUSES[cause].role && ticket.sign === CAUSES[cause].sign);
+  const why = warnings.size > 0
+    ? `Most similar complaints tonight didn't use ${[...warnings.values()].map(({ found }) => found).join(' or ')}, so that isn't the cause.`
+    : 'No past ticket that looks the same blames anything this order used.';
+  return hasCulprit(cause) ? null : answer(CAUSES[cause].role, plain ? `${why} Another past ticket fits: "${plain.sign}"` : why);
+}
+
+/** The equipment and supplies an order used, by the names closing notes use. */
+const equipmentIn = (incident: Incident): string[] => [...new Set(cluesIn(incident).values())].filter((value) => value !== NOT_USED && /[-A-Z]/.test(value));
+
+function looksLike(one: Incident, other: Incident): boolean {
+  const look = (incident: Incident): string => [
+    symptomOf(incident.complaint.text),
+    symptomOf(incident.complaint.text) === 'cold' ? `${slowestRole(incident.logs)} ${lampIsOff(incident.logs)}` : '',
+    symptomOf(incident.complaint.text) === 'strange' ? fridgeIsWarm(incident.logs) : '',
+  ].join('/');
+  return look(one) === look(other);
 }
 
 /**
