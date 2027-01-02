@@ -27,6 +27,7 @@ async function main(): Promise<void> {
       cases: { type: 'string', default: '10' },
       // 7000 was used to choose the varied search, so compare searches on another seed.
       seed: { type: 'string', default: '7000' },
+      'per-minute': { type: 'string', default: '10' },
       search: { type: 'string', default: 'usual' },
       'no-lora': { type: 'boolean', default: false },
       'no-ai': { type: 'boolean', default: false },
@@ -45,7 +46,7 @@ async function main(): Promise<void> {
   // One model answers every stage before the next one starts, so Ollama only has to swap once.
   const guesses = new Map<string, Guess[][]>();
   for (const { name, model } of models) {
-    const { ask } = openModel(model, values.thinking, 1);
+    const { ask } = openModel(model, values.thinking, wholeNumber(values['per-minute'], 'per-minute', 1));
     const byStage: Guess[][] = [];
     for (const [stage, past] of histories.entries()) {
       const roles: Guess[] = [];

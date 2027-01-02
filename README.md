@@ -255,11 +255,28 @@ npm run new:test               # Compares qwen-new with qwen-clerk
 
 `qwen-new` is a copy of the plain model, made with `ollama cp qwen3.5:9b qwen-new`. For the fourth moment, train again with `NEW_FAILURES = True` in the notebook, add the file to Ollama as `qwen-clerk-retrained`, and run `npm run new:test -- --lora qwen-clerk-retrained`.
 
+**Results with Qwen3.5 9B**
+
+| Version | Brand new | 3 solved tickets each | 30 solved tickets each |
+| --- | --- | --- | --- |
+| RAG | 2.5% | 20.0% | 37.5% |
+| RAG + LoRA | 17.5% | 22.5% | 37.5% |
+| No AI: copy the most common answer | 0.0% | 17.5% | 30.0% |
+| No AI: hand-written rules | 22.5% | 70.0% | 70.0% |
+
+The LoRA's skill carried over to new equipment, but mostly not to new kinds of problem. The search often misses the few tickets that would help, and the model often ignores them when they are there.
+
 **A better search.** When a problem has only been solved a few times, common ones crowd it out of the 8 tickets. Add `--search varied` to compare fridge readings too, and to show at most 2 tickets with the same closing note. It was chosen using the complaints in `--seed 7000`, so test it on other ones:
 
 ```sh
 npm run new:test -- --seed 8000
 npm run new:test -- --seed 8000 --search varied
+```
+
+To see whether a stronger model does better, name it and leave out the LoRA:
+
+```sh
+npm run new:test -- --seed 8000 --search varied --model gemini-3.5-flash-lite --thinking high --no-lora
 ```
 
 These failures are kept out of every other command, so earlier results don't change.
