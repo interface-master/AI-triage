@@ -6,3 +6,4 @@ answers
 dist
 *.gguf
 Modelfile
+overnight*.txt

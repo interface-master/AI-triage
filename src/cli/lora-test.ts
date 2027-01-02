@@ -6,7 +6,7 @@ import type { Score } from '../clerk/score';
 import { buildCase } from '../clerk/views';
 import { CAUSES, type CauseId } from '../sim/causes';
 import { askAgent, openModel } from './models';
-import { fail, wholeNumber } from './options';
+import { fail, searchNamed, wholeNumber } from './options';
 import { printResults } from './results';
 
 /** The versions that need the LoRA come last, so Ollama only has to swap models once per restaurant. */
@@ -31,9 +31,11 @@ async function main(): Promise<void> {
       lora: { type: 'string', default: 'qwen-clerk' },
       thinking: { type: 'string', default: 'off' },
       cases: { type: 'string', default: '10' },
+      search: { type: 'string', default: 'usual' },
       'no-lora': { type: 'boolean', default: false },
     },
   });
+  const search = searchNamed(values.search);
   const perFailure = wholeNumber(values.cases, 'cases', 1);
   const versions = VERSIONS.filter(({ lora }) => !(lora && values['no-lora']));
   // The same connection as every other run, so answers already saved for the plain model are used again.
@@ -49,7 +51,7 @@ async function main(): Promise<void> {
       let done = 0;
       for (const { cause, complaint, records } of cases) {
         const view = buildCase(records, complaint, tickets ? 3 : 2, tickets ? past : undefined);
-        const { role } = await askAgent(view, lora ? trained : plain, PROMPT);
+        const { role } = await askAgent(view, lora ? trained : plain, { ...PROMPT, search });
         const scores = results.get(cause) ?? versions.map(() => ({ cause, complaints: 0, correct: 0 }));
         results.set(cause, scores);
         scores[i]!.complaints += 1;
@@ -59,7 +61,7 @@ async function main(): Promise<void> {
       }
       process.stderr.write('\n');
     }
-    console.log(`\n=== ${title} (${cases.length} complaints) ===`);
+    console.log(`\n=== ${title} (${cases.length} complaints, ${search} search) ===`);
     printResults(versions.map(({ name }) => name), results);
   }
 }

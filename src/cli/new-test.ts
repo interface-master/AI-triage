@@ -2,12 +2,12 @@ import { parseArgs } from 'node:util';
 import { pickCases } from '../clerk/cases';
 import { buildHistory, buildNewHistory } from '../clerk/history';
 import { MANY_SOLVED, PAST_EVENINGS, PROMPT } from '../clerk/lessons';
-import { decideByLookUp, findSimilar, SEARCHES, type Search } from '../clerk/look-up';
+import { decideByLookUp, findSimilar } from '../clerk/look-up';
 import { decideByRules } from '../clerk/rules';
 import { buildCase } from '../clerk/views';
 import { CAUSES, NEW_CAUSE_IDS, type CauseId } from '../sim/causes';
 import { askAgent, openModel, type Guess } from './models';
-import { fail, wholeNumber } from './options';
+import { fail, searchNamed, wholeNumber } from './options';
 import { printResults } from './results';
 
 const FEW_SOLVED = 3;
@@ -33,8 +33,7 @@ async function main(): Promise<void> {
       'no-ai': { type: 'boolean', default: false },
     },
   });
-  if (!SEARCHES.includes(values.search as Search)) throw new Error(`--search must be one of: ${SEARCHES.join(', ')}`);
-  const search = values.search as Search;
+  const search = searchNamed(values.search);
   const cases = pickCases(wholeNumber(values.cases, 'cases', 1), wholeNumber(values.seed, 'seed', 0), {}, NEW_CAUSE_IDS);
   const usual = buildHistory(PAST_EVENINGS);
   const histories = STAGES.map(({ solved }) => [...usual, ...buildNewHistory(solved)]);

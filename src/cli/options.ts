@@ -1,3 +1,4 @@
+import { SEARCHES, type Search } from '../clerk/look-up';
 import { CAUSE_IDS, isCauseId, type CauseId } from '../sim/causes';
 
 export function wholeNumber(value: string, name: string, minimum: number): number {
@@ -15,4 +16,9 @@ export function causeOption(value: string | undefined): CauseId | undefined {
 export function fail(error: unknown): void {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
+}
+
+export function searchNamed(value: string): Search {
+  if (!SEARCHES.includes(value as Search)) throw new Error(`--search must be one of: ${SEARCHES.join(', ')}`);
+  return value as Search;
 }
