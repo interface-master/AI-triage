@@ -183,6 +183,22 @@ All four run in Ollama as `qwen3.5:9b` with thinking off, like the earlier Qwen 
 npm run lora:test -- --no-lora
 ```
 
+**Results.** Each score covers 130 complaints. All four versions ran on the same Ollama, with thinking off.
+
+| Version | Equipment it saw break in training | Equipment it never saw break |
+| --- | --- | --- |
+| Alone | 32.3% | 25.4% |
+| LoRA | 59.2% | 55.4% |
+| RAG | 67.7% | 64.6% |
+| **RAG + LoRA** | **81.5%** | **80.0%** |
+| No AI: copy the most common of 8 similar past tickets | 71.5% | 79.2% |
+| No AI: the counts alone | 80.8% | 88.5% |
+
+- **They add to each other.** RAG alone beats the LoRA alone, and the two together beat both.
+- **The skill carried over.** The score is about the same with equipment that never broke in training. The kinds of failure were the same, though.
+- **Simple code is still close.** Together, the two restaurants give 210 of 260 for RAG + LoRA, 196 for copying the most common answer, and 220 for the counts alone.
+- **One failure got worse.** When a terminal tells the grill to start early, RAG + LoRA was right less often than RAG, 5 of 20 against 10.
+
 Training a 9B model of this kind needs more memory than most Macs have, so it runs on Kaggle's free GPUs:
 
 1. Open [train-lora.ipynb in Kaggle](https://www.kaggle.com/kernels/welcome?src=https://github.com/interface-master/AI-triage/blob/lora/train-lora.ipynb) and follow the steps at the top. Its first run is a short trial that shows whether the model fits.
