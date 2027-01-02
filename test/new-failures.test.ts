@@ -1,6 +1,7 @@
 import { pickCases } from '../src/clerk/cases';
 import { buildHistory, buildNewHistory } from '../src/clerk/history';
 import { writeLessons, writeNewLessons } from '../src/clerk/lessons';
+import { findSimilar } from '../src/clerk/look-up';
 import { writePrompt } from '../src/clerk/prompt';
 import { buildCase } from '../src/clerk/views';
 import { CAUSE_IDS, CAUSES, culpritOf, hasCulprit, NEW_CAUSE_IDS } from '../src/sim/causes';
@@ -33,5 +34,15 @@ test('retraining never blames the equipment that is kept back for the test', () 
     const kept = (CAUSES[cause].sign as string);
     for (const reason of reasons) expect(reason).not.toContain(kept);
     expect(kept).toContain(culpritOf(cause));
+  }
+});
+
+test('the varied search shows at most 2 tickets with the same closing note, and the usual one is the default', () => {
+  const past = [...buildHistory(60), ...buildNewHistory(3)];
+  for (const { records, complaint } of pickCases(1, 0)) {
+    const incident = { complaint, logs: buildCase(records, complaint, 2).logs! };
+    const counts = Map.groupBy(findSimilar(incident, past, 'varied'), ({ sign }) => sign);
+    expect(Math.max(...[...counts.values()].map((same) => same.length))).toBeLessThanOrEqual(2);
+    expect(findSimilar(incident, past)).toEqual(findSimilar(incident, past, 'usual'));
   }
 });

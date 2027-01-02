@@ -255,6 +255,13 @@ npm run new:test               # Compares qwen-new with qwen-clerk
 
 `qwen-new` is a copy of the plain model, made with `ollama cp qwen3.5:9b qwen-new`. For the fourth moment, train again with `NEW_FAILURES = True` in the notebook, add the file to Ollama as `qwen-clerk-retrained`, and run `npm run new:test -- --lora qwen-clerk-retrained`.
 
+**A better search.** When a problem has only been solved a few times, common ones crowd it out of the 8 tickets. Add `--search varied` to compare fridge readings too, and to show at most 2 tickets with the same closing note. It was chosen using the complaints in `--seed 7000`, so test it on other ones:
+
+```sh
+npm run new:test -- --seed 8000
+npm run new:test -- --seed 8000 --search varied
+```
+
 These failures are kept out of every other command, so earlier results don't change.
 
 ### Results so far

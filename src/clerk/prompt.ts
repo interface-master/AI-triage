@@ -1,6 +1,6 @@
 import { clock } from '../records/clock';
 import { ROLES, type Minutes } from '../sim/types';
-import { findSimilar } from './look-up';
+import { findSimilar, type Search } from './look-up';
 import { NORMAL_GUIDE } from './normal-guide';
 import { ROLE_GUIDE } from './role-guide';
 import { describeCounts } from './ticket-counts';
@@ -14,6 +14,8 @@ export interface PromptOptions {
   timings?: boolean;
   /** Also count how every similar past ticket was solved. Only agent 3 gets this. */
   counts?: boolean;
+  /** How to pick the past tickets. Only agent 3 gets these. */
+  search?: Search;
   /** Notes from checking each possible cause one at a time. */
   checks?: string;
 }
@@ -23,7 +25,7 @@ const RECENT_MINUTES = 90;
 const MOST_RECENT = 8;
 
 /** Writes out everything an agent may see. All agents get the same instructions, so only the context differs. */
-export function writePrompt(view: CaseView, { guide = false, timings = false, counts = false, checks }: PromptOptions = {}): string {
+export function writePrompt(view: CaseView, { guide = false, timings = false, counts = false, search, checks }: PromptOptions = {}): string {
   const { complaint, item, logs, tickets } = view;
   return [
     'You handle complaints at a restaurant. Decide which one role should get the ticket: the role that caused the problem and can fix it.',
@@ -32,7 +34,7 @@ export function writePrompt(view: CaseView, { guide = false, timings = false, co
     `# Complaint\n${time(complaint.at)}, table ${complaint.table}, seat ${complaint.seat}: "${complaint.text}"\nThe ${item.name} was made by: ${item.madeBy}`,
     ...(logs ? [describeLogs(logs)] : []),
     ...(logs && timings ? [describeTimings(logs)] : []),
-    ...(logs && tickets ? [describeTonight(tickets.tonight, complaint.at), describePast(findSimilar({ complaint, logs }, tickets.past))] : []),
+    ...(logs && tickets ? [describeTonight(tickets.tonight, complaint.at), describePast(findSimilar({ complaint, logs }, tickets.past, search))] : []),
     ...(logs && tickets && counts ? [describeCounts({ complaint, logs }, tickets.past)] : []),
     ...(checks ? [checks] : []),
     'Give your reason in one or two sentences, then the role.',

@@ -20,7 +20,7 @@ export function lampIsOff({ readings }: Logs): boolean {
   return latest !== undefined && latest.celsius < LAMP_WORKING_ABOVE;
 }
 
-/** The search doesn't compare fridges, because nobody had seen one fail when it was written. */
+/** Only the varied search compares fridges. Nobody had seen one fail when the usual one was written. */
 export function fridgeIsWarm({ readings }: Logs): boolean {
   const latest = readings.filter((reading) => reading.equipment === 'walk-in fridge').at(-1);
   return latest !== undefined && latest.celsius > FRIDGE_WORKING_BELOW;
